@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  discover:
+    runs-on: ubuntu-latest
+    outputs:
+      dirs: ${{ steps.list.outputs.dirs }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: make check-catalog
+      # Every template folder plus the scaffold (so `make new` never hands out a broken skeleton).
+      - id: list
+        run: echo "dirs=$( (ls -d templates/*/ ; echo scaffold/) | sed 's:/$::' | jq -R . | jq -cs .)" >> "$GITHUB_OUTPUT"
+
+  test:
+    needs: discover
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        dir: ${{ fromJSON(needs.discover.outputs.dirs) }}
+    name: ${{ matrix.dir }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: ${{ matrix.dir }}/requirements*.txt
+      - run: make -C ${{ matrix.dir }} install
+      - run: make -C ${{ matrix.dir }} lint
+      - run: make -C ${{ matrix.dir }} test

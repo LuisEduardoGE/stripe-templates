@@ -1,0 +1,14 @@
+[project]
+name = "checkout-one-time-payment"
+version = "1.0.0"
+description = "Stripe Checkout one-time payment with a server-side price catalog, in FastAPI"
+requires-python = ">=3.12"
+license = "MIT"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
