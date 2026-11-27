@@ -30,7 +30,7 @@ W-Tech IT Solutions account with Connect configured (test mode only).
 
 | Suite | Command | Result | Date |
 |---|---|---|---|
-| checkout-one-time-payment | `make -C templates/checkout-one-time-payment test lint` | pass | 2026-11-26 |
-| connect-api-onboarding | `make -C templates/connect-api-onboarding test lint` | 94 pass | 2026-11-27 |
+| checkout-one-time-payment | `make -C templates/checkout-one-time-payment test lint` | 29 pass | 2026-11-27 |
+| connect-api-onboarding | `make -C templates/connect-api-onboarding test lint` | 112 pass | 2026-11-27 |
 | connect-api-onboarding sandbox | `make -C templates/connect-api-onboarding e2e` | E2E OK | 2026-11-27 |
-| scaffold | `make -C scaffold test lint` | pass | 2026-11-26 |
+| scaffold | `make -C scaffold test lint` | 2 pass | 2026-11-27 |
