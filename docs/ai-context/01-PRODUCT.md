@@ -36,3 +36,15 @@ Repo-wide:
 - "Fulfillable" = `payment_status` in `{paid, no_payment_required}` (`app/main.py:15`); the
   success page asks Stripe, never trusts the URL.
 - Stripe errors become a generic 502 (`app/main.py:40`, `app/main.py:73`).
+
+`templates/connect-api-onboarding` (Connect marketplace, sellers onboard only on platform pages):
+- Sellers are Accounts v2 with `dashboard: "none"`, recipient `stripe_transfers`, platform is fees and
+  losses collector (`app/connect.py`, `create_account`). Individuals in BE/EU, EUR only.
+- Onboarding order is terms → details → bank → document (`app/requirements.py` `STEP_ORDER`); pages
+  are driven by Stripe's `requirements.entries`; unmapped requirements → v2 account-link fallback.
+- Only seller id, email, shop name, Stripe account id are stored (`app/store.py` schema); a test checks
+  that name, DOB, address and IBAN never reach SQLite or logs.
+- Destination charges: fee = `(amount * PLATFORM_FEE_PERCENT + 50) // 100`
+  (`app/validation.py` `platform_fee_cents`); only sellers with transfers `active` can sell.
+- Every POST with a foreign `Origin`/`Referer` gets 403 (`app/main.py` `same_origin_posts`).
+- Sellers must be 18+, website must be `https://` (`app/validation.py` `parse_details`).

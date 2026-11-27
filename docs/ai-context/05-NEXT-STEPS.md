@@ -2,11 +2,12 @@
 
 ## Agreed order
 
-To be confirmed with the user. On 2026-11-26 the owner asked for the Connect template next (NS-001).
+To be confirmed with the user. NS-001 (merge the Connect branch) is the natural next step.
 
 ## Backlog
 
-- NS-001 — Stripe Connect template with the whole flow inside the platform: connected-account
-  creation, KYC collection in the platform's own UI, bank account, ToS acceptance, requirements
-  loop, payments with a platform fee, payouts. No Stripe-hosted or embedded onboarding.
-- NS-002 — Ideas, not agreed: subscriptions with a free trial; customer portal.
+- NS-001 — Review and merge `feat/connect-api-onboarding` into `main` (CI green first).
+- NS-002 — Connect follow-ups: company sellers (41 requirements incl. owners/directors/representative),
+  v2 thin-event webhooks for requirements and capability changes, account tokens variant (French platforms).
+- NS-003 — Click through the Connect shop's Payment Element in a browser (only JS path not exercised).
+- NS-004 — Ideas, not agreed: subscriptions with a free trial; customer portal.

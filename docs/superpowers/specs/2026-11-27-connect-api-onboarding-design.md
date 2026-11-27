@@ -31,7 +31,7 @@ component. Public, copy-ready template in `stripe-templates`, same standard as
 - Stripe-hosted onboarding as the main path. It exists only as a fallback for requirements the API
   cannot satisfy.
 
-## Constraints (verified 2026-11-27 against sandbox `acct_1UgB7MPx3kYAUmE7`)
+## Constraints (verified 2026-11-27 against the owner's Stripe sandbox)
 
 - Platform setup (done in Dashboard): buyers purchase from the platform, individual payouts
   (destination charges), "build your own onboarding", account management via API; platform liable
