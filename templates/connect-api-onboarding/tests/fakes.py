@@ -37,8 +37,12 @@ class FakeStripe:
                 if args:
                     params["_id"] = args[0]
                 self.calls.append((path, params, dict(options or {})))
-                if path in self.raise_on:
-                    raise self.raise_on[path]
+                for key in (
+                    path,
+                    f"{path}:{params.get('_id')}",
+                ):  # "v2.accounts.retrieve:acct_test_1" = one account only
+                    if key in self.raise_on:
+                        raise self.raise_on[key]
                 return result(params)
 
             return call
@@ -103,10 +107,17 @@ class FakeStripe:
             }
         )
 
-    def due(self, *fields: str, error: str | None = None) -> None:
-        """Make the fake account report these requirement fields as currently due."""
+    def due(
+        self, *fields: str, error: str | None = None, deadline: str = "currently_due", awaiting: str = "user"
+    ) -> None:
+        """Make the fake account report these requirement fields (currently due, on the seller, by default)."""
         for f in fields:
-            entry: dict[str, Any] = {"description": f, "minimum_deadline": {"status": "currently_due"}, "errors": []}
+            entry: dict[str, Any] = {
+                "description": f,
+                "minimum_deadline": {"status": deadline},
+                "awaiting_action_from": awaiting,
+                "errors": [],
+            }
             if error:
                 entry["errors"] = [{"code": "verification_failed", "description": error}]
             self.requirements.append(entry)

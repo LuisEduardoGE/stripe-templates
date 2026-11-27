@@ -211,3 +211,32 @@ def test_document_rejects_wrong_type_or_oversize(seller, fake, upload, message):
     assert r.status_code == 400
     assert message in r.text
     assert fake.count("v1.files.create") == 0
+
+
+def test_misconfigured_stripe_key_is_logged_not_called_an_outage(seller, fake, caplog):
+    fake.raise_on["v2.accounts.update"] = stripe.AuthenticationError(
+        "Invalid API Key provided", headers={"request-id": "req_abc123"}
+    )
+    with caplog.at_level(logging.ERROR):
+        r = seller.post("/onboarding/details", data=DETAILS_FORM)
+    assert r.status_code == 500
+    assert "try again in a minute" not in r.text
+    assert "AuthenticationError" in caplog.text
+    assert "req_abc123" in caplog.text
+    assert DETAILS_FORM["surname"] not in caplog.text
+
+
+def test_dashboard_ready_when_only_eventually_due_items_remain(seller, fake):
+    fake.transfers_status = "active"
+    fake.due("external_account", deadline="eventually_due")
+    body = seller.get("/dashboard").text
+    assert "Ready to sell" in body
+    assert "Stripe will need this later" in body
+    assert 'href="/onboarding/bank"' in body
+
+
+def test_dashboard_does_not_send_seller_to_redo_what_stripe_is_reviewing(seller, fake):
+    fake.due("identity.individual.surname", awaiting="stripe")
+    body = seller.get("/dashboard").text
+    assert "/onboarding/details" not in body
+    assert "Stripe is checking" in body

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import uuid
 from collections.abc import Callable
 from datetime import UTC, date, datetime
@@ -30,7 +31,9 @@ STEP_LABELS = {
 }
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024  # Stripe's limit for identity documents
 UPLOAD_TYPES = {"image/png", "image/jpeg"}
+log = logging.getLogger("connect_platform")
 PRODUCT = {"name": "Handmade mug", "amount_cents": 2500}  # demo catalog: one product per seller
+PLATFORM_ERROR = "Something is wrong with this platform's payment setup. Nothing was saved; please contact us."
 OUTAGE = "Stripe can't be reached right now. Nothing was saved; please try again in a minute."
 
 templates = Jinja2Templates(directory=HERE / "templates")
@@ -56,8 +59,14 @@ def call_stripe(fn: Callable[[], Any]) -> Any:
     except stripe.InvalidRequestError as exc:
         # Stripe rejected a value (e.g. "Invalid URL."): the seller can fix it, so show Stripe's words.
         raise StripeProblem(exc.user_message or str(exc), 400) from exc
-    except stripe.StripeError as exc:
+    except (stripe.APIConnectionError, stripe.APIError, stripe.RateLimitError) as exc:
+        log.warning("Stripe unavailable: %s (request %s)", type(exc).__name__, exc.request_id)
         raise StripeProblem(OUTAGE, 502) from exc
+    except stripe.StripeError as exc:
+        # Wrong key, Connect not enabled, idempotency clash...: a platform bug, not something to retry.
+        # Log the error class, code and request id only: never params, which hold personal data.
+        log.error("Stripe call failed: %s code=%s request=%s", type(exc).__name__, exc.code, exc.request_id)
+        raise StripeProblem(PLATFORM_ERROR, 500) from exc
 
 
 def create_app(settings: Settings | None = None, stripe_client: Any = None) -> FastAPI:
@@ -300,10 +309,15 @@ def create_app(settings: Settings | None = None, stripe_client: Any = None) -> F
     def home(request: Request) -> Response:
         # One Stripe call per seller keeps the demo simple; a real platform would cache the capability
         # status from webhooks (v2.core.account[configuration.recipient].capability_status_updated).
-        try:
-            sellers = [s for s in store.list() if can_sell(s)]
-        except StripeProblem as p:
-            return render(request, "error.html", p.status_code, error=p.message)
+        sellers = []
+        for s in store.list():
+            try:
+                if can_sell(s):
+                    sellers.append(s)
+            except StripeProblem as p:
+                if p.status_code != 400:  # Stripe down or misconfigured: no seller can be checked
+                    return render(request, "error.html", p.status_code, error=p.message)
+                log.warning("Hiding seller %s from the shop list: %s", s.id, p.message)  # e.g. account deleted
         return render(request, "home.html", sellers=sellers, product=PRODUCT)
 
     @app.get("/shop/{seller_id}", response_class=HTMLResponse)

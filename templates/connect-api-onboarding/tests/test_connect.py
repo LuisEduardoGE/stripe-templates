@@ -66,6 +66,8 @@ def test_add_bank_account_uses_v1_external_accounts(svc, fake):
     params, _ = fake.last("v1.external_accounts.create")
     assert last4 == "7061"
     assert params["_id"] == "acct_1"
+    # A replacement IBAN (after Stripe rejects the first) must become the payout account.
+    assert params["default_for_currency"] is True
     assert params["external_account"] == {
         "object": "bank_account",
         "country": "BE",
@@ -169,3 +171,9 @@ def test_create_payment_is_destination_charge_with_fee(svc, fake):
 def test_payment_status(svc, fake):
     fake.payment_status = "processing"
     assert svc.payment_status("pi_9") == "processing"
+
+
+def test_status_reads_who_must_act(svc, fake):
+    fake.due("identity.individual.surname", awaiting="stripe", deadline="eventually_due")
+    (r,) = svc.status("acct_1").requirements
+    assert (r.field, r.status, r.awaiting) == ("identity.individual.surname", "eventually_due", "stripe")

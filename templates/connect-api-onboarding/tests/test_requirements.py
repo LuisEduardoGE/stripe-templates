@@ -5,8 +5,8 @@ import pytest
 from app.requirements import Requirement, plan_steps
 
 
-def req(field: str, error: str | None = None) -> Requirement:
-    return Requirement(field=field, status="currently_due", error=error)
+def req(field: str, error: str | None = None, status: str = "currently_due", awaiting: str = "user") -> Requirement:
+    return Requirement(field=field, status=status, error=error, awaiting=awaiting)
 
 
 @pytest.mark.parametrize(
@@ -54,3 +54,41 @@ def test_errors_are_grouped_by_step():
 def test_empty_plan():
     plan = plan_steps([])
     assert (plan.steps, plan.unknown, plan.errors) == ([], [], {})
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        "identity.individual.phone",
+        "identity.individual.id_numbers",
+        "identity.individual.nationalities",
+        "identity.individual.address.state",
+        "identity.individual.documents.proof_of_address",
+        "identity.individual.documents.secondary_verification",
+        "identity.individual.verification.document",
+    ],
+)
+def test_fields_no_page_collects_go_to_fallback(field):
+    # The details page sends only name, birth date, address line1/city/postal code/country and website;
+    # sending the seller there for anything else would loop forever.
+    plan = plan_steps([req(field)])
+    assert plan.steps == []
+    assert [r.field for r in plan.unknown] == [field]
+
+
+def test_requirement_stripe_is_reviewing_is_not_a_step():
+    plan = plan_steps([req("identity.individual.surname", awaiting="stripe"), req("risk.review", awaiting="stripe")])
+    assert plan.steps == []
+    assert plan.unknown == []
+    assert plan.reviewing is True
+
+
+def test_eventually_due_is_listed_for_later_not_blocking():
+    plan = plan_steps([req("external_account", status="eventually_due"), req("risk.review", status="eventually_due")])
+    assert plan.steps == []
+    assert plan.unknown == []
+    assert plan.later == ["bank"]
+
+
+def test_past_due_blocks():
+    assert plan_steps([req("external_account", status="past_due")]).steps == ["bank"]

@@ -14,6 +14,11 @@
 {% elif not plan.unknown %}
   <p>Stripe is checking your details. This usually takes a few seconds; refresh this page.</p>
 {% endif %}
+{% if plan.later %}
+  <h2>Stripe will need this later</h2>
+  <p>Not required to sell today, but adding it now avoids a pause in payouts.</p>
+  <ul>{% for step in plan.later %}<li><a href="/onboarding/{{ step }}">{{ labels[step] }}</a></li>{% endfor %}</ul>
+{% endif %}
 {% if plan.unknown %}
   <h2>Stripe needs to verify something directly</h2>
   <p>A few checks can only be completed on Stripe's own secure page.</p>

@@ -80,3 +80,15 @@ def test_done_page_rejects_non_payment_intent_id(client, fake):
     signup(client, "a@example.com", "Active mugs")
     assert client.get("/shop/1/done", params={"payment_intent": "cs_1"}).status_code == 404
     assert fake.count("v1.payment_intents.retrieve") == 0
+
+
+def test_home_skips_a_seller_whose_account_is_gone(client, fake):
+    signup(client, "a@example.com", "Gone mugs")
+    signup(client, "b@example.com", "Live mugs")
+    fake.transfers_status = "active"
+    fake.raise_on["v2.accounts.retrieve:acct_test_1"] = stripe.InvalidRequestError("No such account: acct_test_1", None)
+    r = client.get("/")
+    assert r.status_code == 200
+    assert "Live mugs" in r.text
+    assert "Gone mugs" not in r.text
+    assert "acct_test_1" not in r.text

@@ -102,7 +102,9 @@ class ConnectService:
                     "currency": CURRENCY,
                     "account_number": iban,
                     "account_holder_name": holder,
-                }
+                },
+                # Without this, a replacement IBAN is added next to the rejected one and never paid out to.
+                "default_for_currency": True,
             },
         )
         return bank.to_dict().get("last4", "")
@@ -154,7 +156,8 @@ class ConnectService:
         for e in entries:
             errors = e.get("errors") or []
             error = (errors[0].get("description") or errors[0].get("code")) if errors else None
-            reqs.append(Requirement(e["description"], (e.get("minimum_deadline") or {}).get("status", ""), error))
+            deadline = (e.get("minimum_deadline") or {}).get("status", "")
+            reqs.append(Requirement(e["description"], deadline, error, e.get("awaiting_action_from") or "user"))
         caps = ((acct.get("configuration") or {}).get("recipient") or {}).get("capabilities") or {}
         transfers = ((caps.get("stripe_balance") or {}).get("stripe_transfers") or {}).get("status", "unsupported")
         return AccountStatus(reqs, transfers)

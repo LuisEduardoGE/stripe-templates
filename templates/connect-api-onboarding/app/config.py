@@ -22,6 +22,12 @@ class Settings:
         for name in _REQUIRED:
             if not os.environ.get(name):
                 raise RuntimeError(f"{name} is not set (see .env.example)")
+        secret = os.environ["SESSION_SECRET"]
+        if secret == "replace_me" or len(secret) < 32:
+            raise RuntimeError(
+                "SESSION_SECRET must be a random value of 32+ characters: "
+                'python -c "import secrets; print(secrets.token_hex(32))"'
+            )
         raw_fee = os.environ.get("PLATFORM_FEE_PERCENT", "10")
         try:
             fee = int(raw_fee)

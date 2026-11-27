@@ -38,3 +38,12 @@ def test_from_env_rejects_bad_fee(monkeypatch, pct):
     monkeypatch.setenv("PLATFORM_FEE_PERCENT", pct)
     with pytest.raises(RuntimeError, match="PLATFORM_FEE_PERCENT"):
         Settings.from_env()
+
+
+@pytest.mark.parametrize("secret", ["replace_me", "x" * 31])
+def test_placeholder_or_short_session_secret_is_rejected(monkeypatch, secret):
+    # Anyone who knows the secret can forge a session for any seller id.
+    for k, v in {**ENV, "SESSION_SECRET": secret}.items():
+        monkeypatch.setenv(k, v)
+    with pytest.raises(RuntimeError, match="SESSION_SECRET"):
+        Settings.from_env()

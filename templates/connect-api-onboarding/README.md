@@ -11,7 +11,9 @@ Part of [stripe-templates](../../README.md).
   identity-document upload that appears only if Stripe asks for one. No Stripe-hosted onboarding, no
   embedded onboarding components, no Stripe Dashboard for sellers (`dashboard: "none"`).
 - **Requirements-driven**: the seller dashboard reads `requirements.entries` live from Stripe and maps
-  each field to the page that collects it, with Stripe's rejection reason next to it.
+  each field to the page that collects it, with Stripe's rejection reason next to it. Only fields a
+  page really sends are mapped; entries Stripe is reviewing (`awaiting_action_from: stripe`) aren't
+  shown as to-dos, and `eventually_due` ones are listed as "later" without blocking sales.
 - **Honest fallback**: anything the API can't satisfy (risk reviews, liveness checks, fields added after
   this template) gets one "Continue with Stripe" button backed by a v2 account link. That's the only
   Stripe-hosted screen, and only when it's needed.
@@ -19,11 +21,16 @@ Part of [stripe-templates](../../README.md).
   `PLATFORM_FEE_PERCENT` and transfers the rest. Only sellers whose transfers capability is `active`
   can sell.
 - **No personal data on the platform**: name, birth date, address, IBAN and ID photos go straight to
-  Stripe. SQLite holds only the seller ID, email, shop name and Stripe account ID, and a test proves
-  none of it reaches the database or the logs.
-- **Safe by default**: same-origin check on every POST (blocks login CSRF on sign-up), 10 MB bounded
-  uploads, idempotency keys on payments, generic 502s when Stripe is down.
-- **Two kinds of tests**: 94 tests run against an in-memory fake that returns real `StripeObject`s;
+  Stripe. SQLite holds only the seller ID, email, shop name and Stripe account ID, and a test checks
+  that the app never writes them to SQLite or its own logs. Stripe errors are logged by class, code
+  and request ID only. (The Stripe SDK itself logs full request bodies at debug level: never run
+  with `STRIPE_LOG=debug` in production.)
+- **Safe by default**: same-origin check on every POST (blocks login CSRF on sign-up), session secret
+  must be 32+ random characters, ID photos capped at 10 MB each in memory, idempotency keys on
+  payments, a 502 when Stripe is down and a logged 500 when the platform's Stripe setup is wrong.
+  Multipart forms are spooled to disk before the cap applies, so set a body-size limit at your
+  proxy (e.g. nginx `client_max_body_size 25m;`).
+- **Two kinds of tests**: 112 tests run against an in-memory fake that returns real `StripeObject`s;
   `make e2e` runs the whole flow against your own Stripe sandbox.
 
 ## Tech Stack
@@ -122,7 +129,7 @@ is the seller's, not the proxy's.
 ## Testing
 
 ```bash
-make test    # 94 tests, no keys or network needed
+make test    # 112 tests, no keys or network needed
 make lint
 make e2e     # full flow against your sandbox; refuses live keys; closes the account it creates
 ```
@@ -152,6 +159,11 @@ All measured against a real sandbox while building this template:
 - **`payment_method_types` is gone** on current API versions; use `automatic_payment_methods`.
 - **Requirements lag behind updates.** Right after an update, `requirements` can still list what you
   just sent. Re-read them on the next page load (or from webhooks), never immediately after a write.
+- **Map requirement fields exactly, never by prefix.** A catch-all `identity.individual.` rule would
+  send a seller to the details page for `phone` or `id_numbers`, which that page doesn't send:
+  an endless loop. Unknown fields belong in the Stripe-hosted fallback.
+- **Make a new IBAN the default.** Adding a bank account without `default_for_currency: true`
+  leaves payouts on the old (rejected) one.
 - **`example.com` is not a business URL.** Stripe answers `Invalid URL`, so show Stripe's message
   next to the field instead of a generic error.
 - **You own the compliance.** With "build your own onboarding" the platform is liable for refunds,
