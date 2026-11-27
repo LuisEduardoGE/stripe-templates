@@ -3,7 +3,10 @@
 Usage:  make e2e      (reads STRIPE_SECRET_KEY / STRIPE_PUBLISHABLE_KEY from .env or the environment)
 
 Uses Stripe's test values, so verification passes instantly. The connected account it creates is
-closed at the end, even when a step fails. Never run this with live keys: it refuses to.
+closed at the end, even when a step fails (pass --keep to leave it open and inspect it in the
+Dashboard). Never run this with live keys: it refuses to.
+
+The fee follows PLATFORM_FEE_PERCENT, e.g.  PLATFORM_FEE_PERCENT=1 make e2e
 """
 
 from __future__ import annotations
@@ -20,7 +23,8 @@ from fastapi.testclient import TestClient
 
 from app.config import Settings
 from app.connect import build_client
-from app.main import create_app
+from app.main import PRODUCT, create_app
+from app.validation import platform_fee_cents
 
 HERE = Path(__file__).resolve().parent.parent
 SELLER_IP = "203.0.113.10"  # documentation range; Stripe needs a syntactically valid IP for the ToS record
@@ -34,6 +38,10 @@ def load_env() -> None:
                 if sep and not line.lstrip().startswith("#"):
                     os.environ.setdefault(key.strip(), value.strip())
             return
+
+
+def eur(cents: int) -> str:
+    return f"{cents // 100}.{cents % 100:02d}"
 
 
 def step(msg: str) -> None:
@@ -67,6 +75,10 @@ def main() -> int:
     db = Path(tempfile.mkdtemp()) / "e2e.db"
     os.environ["DATABASE_PATH"] = str(db)
     settings = Settings.from_env()
+    price = PRODUCT["amount_cents"]
+    fee = platform_fee_cents(price, settings.platform_fee_percent)
+    seller_net = price - fee
+    keep = "--keep" in sys.argv[1:]
     stripe_client = build_client(settings.stripe_secret_key, settings.ca_bundle)
     app = create_app(settings, stripe_client=stripe_client)
     account_id = None
@@ -109,13 +121,40 @@ def main() -> int:
             done = c.get("/shop/1/done", params={"payment_intent": pi_id})
             expect(done, 200)
             assert "Payment received" in done.text, done.text[:1000]
-            step(f"buyer paid 25.00 EUR ({pi_id})")
-            wait_for(c, r"€22\.50")
-            step("seller dashboard shows 22.50 EUR on the way (25.00 minus the 10% platform fee)")
+            step(f"buyer paid {eur(price)} EUR ({pi_id})")
+
+            # Check the money split on Stripe's side, not just on our page.
+            # Stripe attaches the fee and transfer to the charge a moment after the payment succeeds.
+            deadline = time.monotonic() + 30
+            while True:
+                pi = stripe_client.v1.payment_intents.retrieve(
+                    pi_id, params={"expand": ["latest_charge.application_fee", "latest_charge.transfer"]}
+                ).to_dict()
+                charge = pi["latest_charge"]
+                if (charge.get("application_fee") and charge.get("transfer")) or time.monotonic() > deadline:
+                    break
+                time.sleep(2)
+            assert pi["status"] == "succeeded", pi["status"]
+            assert pi["application_fee_amount"] == fee, (pi["application_fee_amount"], fee)
+            assert pi["transfer_data"]["destination"] == account_id
+            assert charge["application_fee"]["amount"] == fee, charge["application_fee"]
+            assert charge["transfer"]["destination"] == account_id
+            assert charge["transfer"]["amount"] == price, charge["transfer"]["amount"]
+            step(
+                f"Stripe recorded it: transfer {eur(price)} to {account_id}, "
+                f"application fee {eur(fee)} back to the platform ({charge['application_fee']['id']})"
+            )
+            wait_for(c, "€" + re.escape(eur(seller_net)))
+            step(
+                f"seller dashboard shows {eur(seller_net)} EUR on the way "
+                f"({eur(price)} minus the {settings.platform_fee_percent}% platform fee of {eur(fee)})"
+            )
         print("E2E OK")
         return 0
     finally:
-        if account_id:
+        if account_id and keep:
+            print(f"  (kept {account_id} open: Dashboard > Connect > Connected accounts)")
+        elif account_id:
             stripe_client.v2.core.accounts.close(account_id, params={"applied_configurations": ["recipient"]})
             print(f"  (closed {account_id})")
 

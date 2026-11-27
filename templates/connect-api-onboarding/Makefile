@@ -17,8 +17,8 @@ run: ## Run the app with reload on PORT (reads .env)
 test: ## Run the test suite
 	$(PYTHON) -m pytest -q
 
-e2e: ## Run the full flow against your Stripe sandbox (needs test keys in .env)
-	PYTHONPATH=. $(PYTHON) scripts/e2e_sandbox.py
+e2e: ## Full flow against your Stripe sandbox (test keys in .env; E2E_ARGS=--keep keeps the account)
+	PYTHONPATH=. $(PYTHON) scripts/e2e_sandbox.py $(E2E_ARGS)
 
 lint: ## Lint and check formatting with ruff
 	$(PYTHON) -m ruff check .

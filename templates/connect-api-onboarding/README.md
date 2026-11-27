@@ -132,6 +132,7 @@ is the seller's, not the proxy's.
 make test    # 112 tests, no keys or network needed
 make lint
 make e2e     # full flow against your sandbox; refuses live keys; closes the account it creates
+PLATFORM_FEE_PERCENT=1 make e2e E2E_ARGS=--keep   # 1% fee; keep the seller to inspect in the Dashboard
 ```
 
 ## Project Structure
