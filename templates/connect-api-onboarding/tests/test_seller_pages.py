@@ -177,3 +177,37 @@ def test_personal_details_are_never_stored_or_logged(seller, fake, settings, cap
     for secret in ("Rosen", "1901", "BE62510007547061", "address_full_match"):
         assert secret not in dump
         assert secret not in caplog.text
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [{"Origin": "https://evil.example"}, {"Referer": "https://evil.example/page"}, {"Origin": "null"}],
+)
+def test_cross_site_post_is_rejected(client, fake, headers):
+    r = client.post("/sellers/new", data={"email": "a@example.com", "display_name": "A"}, headers=headers)
+    assert r.status_code == 403
+    assert fake.count("v2.accounts.create") == 0
+    assert "set-cookie" not in r.headers
+
+
+def test_same_origin_post_is_allowed(client, fake):
+    r = client.post(
+        "/sellers/new",
+        data={"email": "a@example.com", "display_name": "A"},
+        headers={"Origin": "https://platform.example"},
+    )
+    assert r.status_code == 303
+
+
+@pytest.mark.parametrize(
+    ("upload", "message"),
+    [
+        (("id.txt", b"hello", "text/plain"), "PNG or JPEG"),
+        (("big.png", b"\x89PNG" + b"0" * (10 * 1024 * 1024), "image/png"), "10 MB"),
+    ],
+)
+def test_document_rejects_wrong_type_or_oversize(seller, fake, upload, message):
+    r = seller.post("/onboarding/document", files={"front": upload})
+    assert r.status_code == 400
+    assert message in r.text
+    assert fake.count("v1.files.create") == 0

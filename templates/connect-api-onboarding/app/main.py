@@ -5,10 +5,11 @@ from collections.abc import Callable
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import stripe
 from fastapi import FastAPI, Header, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.datastructures import UploadFile
@@ -34,6 +35,11 @@ OUTAGE = "Stripe can't be reached right now. Nothing was saved; please try again
 
 templates = Jinja2Templates(directory=HERE / "templates")
 templates.env.filters["money"] = lambda cents: f"{cents / 100:,.2f}"
+
+
+def origin_of(url: str) -> str:
+    parts = urlsplit(url)
+    return f"{parts.scheme}://{parts.netloc}".lower()
 
 
 class StripeProblem(Exception):
@@ -69,6 +75,20 @@ def create_app(settings: Settings | None = None, stripe_client: Any = None) -> F
         https_only=settings.base_url.startswith("https://"),
     )
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
+    own_origin = origin_of(settings.base_url)
+
+    @app.middleware("http")
+    async def same_origin_posts(request: Request, call_next: Callable[[Request], Any]) -> Response:
+        # CSRF guard. SameSite=Lax already keeps the session cookie off cross-site POSTs, but sign-up
+        # needs no session: without this check a hostile page could sign a visitor into an account it
+        # created (login CSRF) and collect their ID and IBAN into it. Browsers always send Origin on
+        # cross-site POSTs; non-browser clients that send neither header are let through.
+        if request.method not in ("GET", "HEAD", "OPTIONS"):
+            source = request.headers.get("origin") or request.headers.get("referer")
+            if source is not None and origin_of(source) != own_origin:
+                return PlainTextResponse("Cross-site request blocked", status_code=403)
+        return await call_next(request)
+
     app.state.settings = settings
     app.state.connect = connect
     app.state.store = store
@@ -206,10 +226,12 @@ def create_app(settings: Settings | None = None, stripe_client: Any = None) -> F
             f = form.get(name)
             if not isinstance(f, UploadFile) or not f.filename:
                 return None
-            content = await f.read()
+            if f.content_type not in UPLOAD_TYPES:
+                raise ValueError("Upload a PNG or JPEG photo of 10 MB or less")
+            content = await f.read(MAX_UPLOAD_BYTES + 1)  # never hold more than the limit in memory
             if not content:
                 return None
-            if f.content_type not in UPLOAD_TYPES or len(content) > MAX_UPLOAD_BYTES:
+            if len(content) > MAX_UPLOAD_BYTES:
                 raise ValueError("Upload a PNG or JPEG photo of 10 MB or less")
             return (f.filename, content)
 
