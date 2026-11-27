@@ -1,6 +1,6 @@
 # Current State
 
-Last updated: 2026-11-27 — Connect API-onboarding template built on branch `feat/connect-api-onboarding`, verified against the sandbox.
+Last updated: 2026-11-27 — Connect API-onboarding template merged to `main` (CI green), verified against the sandbox.
 
 A **snapshot, not a changelog** — rewrite lines that changed; history goes in `sessions/`.
 Never hand-write HEAD, ahead/behind or test-file counts (`.claude/hooks/context_facts.py`).
@@ -11,7 +11,7 @@ Keep under ~200 lines.
 - Repo public at github.com/LuisEduardoGE/stripe-templates (topics: stripe, payments, fastapi,
   python, stripe-checkout, templates).
 - `templates/checkout-one-time-payment`: complete. Not yet run against a real Stripe account.
-- `templates/connect-api-onboarding`: complete on the feature branch. `make e2e` passed against the
+- `templates/connect-api-onboarding`: complete, on `main`. `make e2e` passed against the
   owner's sandbox on 2026-11-27 (sign-up → terms → details → IBAN → transfers active → €25 payment →
   €22.50 pending for the seller). Identity-document upload verified against the sandbox separately.
   The Payment Element page (browser JS) has not been clicked through by a person yet.
@@ -19,7 +19,7 @@ Keep under ~200 lines.
 
 ## In progress / merged but not deployed
 
-- `feat/connect-api-onboarding` — pushed for CI; not merged to `main` yet.
+Nothing in progress. Deferred Connect polish is NS-005.
 
 ## Production
 
