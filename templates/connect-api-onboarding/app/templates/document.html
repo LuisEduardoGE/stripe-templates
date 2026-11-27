@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Verify your identity</h1>
+<p>Stripe couldn't verify your details automatically. Upload a clear photo of your ID card or passport
+(PNG or JPEG, up to 10 MB). It goes straight to Stripe and is not stored on this platform.</p>
+<form method="post" action="/onboarding/document" enctype="multipart/form-data">
+  <div class="field"><label for="front">Front</label><input id="front" name="front" type="file" accept="image/png,image/jpeg" required></div>
+  <div class="field"><label for="back">Back (ID cards only)</label><input id="back" name="back" type="file" accept="image/png,image/jpeg"></div>
+  <button type="submit">Upload</button>
+</form>
+{% endblock %}

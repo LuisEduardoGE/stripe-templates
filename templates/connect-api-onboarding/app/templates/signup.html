@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% from "_fields.html" import field %}
+{% block content %}
+<h1>Sell on Mugs &amp; Co</h1>
+<p>Create your seller account. We'll ask for payout details next; it takes about three minutes.</p>
+<form method="post" action="/sellers/new">
+  {{ field("email", "Email", values, errors, type="email", autocomplete="email") }}
+  {{ field("display_name", "Shop name", values, errors, autocomplete="organization", hint="Buyers see this name") }}
+  <button type="submit">Create seller account</button>
+</form>
+{% endblock %}

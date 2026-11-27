@@ -15,6 +15,7 @@ into your project, add your test-mode keys and run it. The repo grows one templa
 | Template | What it shows | Stack |
 |---|---|---|
 | [checkout-one-time-payment](templates/checkout-one-time-payment) | Stripe Checkout for a fixed-price product: server-side price catalog, idempotent session creation, payment confirmed with Stripe instead of the success URL | FastAPI |
+| [connect-api-onboarding](templates/connect-api-onboarding) | Stripe Connect marketplace where sellers onboard entirely on the platform's own pages (Accounts v2, no Stripe-hosted onboarding): identity, IBAN, terms, requirements, destination charges with a platform fee, seller balance | FastAPI |
 
 Related: [fastapi-stripe-webhooks](https://github.com/LuisEduardoGE/fastapi-stripe-webhooks) covers the
 webhook side in depth (signature verification, idempotency, out-of-order events, subscription state).

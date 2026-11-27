@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Payment terms</h1>
+<p>Payments and payouts on Mugs &amp; Co are processed by Stripe. To receive payouts you must accept
+Stripe's terms.</p>
+<form method="post" action="/onboarding/terms">
+  <div class="field checkbox">
+    <input id="accept" name="accept" type="checkbox" value="yes" required>
+    <label for="accept">By registering your account, you agree to our Services Agreement and the
+      <a href="https://stripe.com/connect-account/legal/full" target="_blank" rel="noopener">Stripe Connected Account Agreement</a>,
+      which includes the <a href="https://stripe.com/legal/ssa" target="_blank" rel="noopener">Stripe Services Agreement</a>.</label>
+  </div>
+  <button type="submit">Accept and continue</button>
+</form>
+{% endblock %}

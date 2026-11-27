@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% from "_fields.html" import field %}
+{% block content %}
+<h1>Your details</h1>
+<p>Payment regulations require us to verify who receives payouts. These details are sent to our payment
+provider, Stripe, and are not stored on this platform.</p>
+<form method="post" action="/onboarding/details">
+  <fieldset><legend>Name</legend>
+    {{ field("given_name", "First name", values, errors, autocomplete="given-name") }}
+    {{ field("surname", "Last name", values, errors, autocomplete="family-name") }}
+  </fieldset>
+  {{ field("dob", "Date of birth", values, errors, type="date", autocomplete="bday") }}
+  <fieldset><legend>Home address</legend>
+    {{ field("line1", "Street and number", values, errors, autocomplete="address-line1") }}
+    {{ field("postal_code", "Postal code", values, errors, autocomplete="postal-code") }}
+    {{ field("city", "City", values, errors, autocomplete="address-level2") }}
+    {{ field("country", "Country code", values, errors, autocomplete="country", hint="Two letters, for example BE") }}
+  </fieldset>
+  {{ field("business_url", "Website or social profile", values, errors, type="url", autocomplete="url",
+           hint="Where buyers can see what you sell; must start with https://") }}
+  <button type="submit">Save details</button>
+</form>
+{% endblock %}

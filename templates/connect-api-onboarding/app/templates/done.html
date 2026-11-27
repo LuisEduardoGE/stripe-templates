@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block content %}
+{% if paid %}
+  <h1>Payment received</h1>
+  <p>Thank you! {{ seller.display_name }} has been notified.</p>
+{% else %}
+  <h1>Your payment is processing</h1>
+  <p>Status: <code>{{ status }}</code>. Some payment methods take a few days to confirm.</p>
+{% endif %}
+<p><a href="/shop/{{ seller.id }}">Back to the shop</a></p>
+{% endblock %}

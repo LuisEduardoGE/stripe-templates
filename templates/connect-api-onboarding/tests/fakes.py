@@ -1,0 +1,131 @@
+"""In-memory stand-in for ``stripe.StripeClient``.
+
+Every method returns real ``StripeObject``s built with ``construct_from`` (never plain dicts), so code
+under test meets the same object API as in production. Each call is recorded as
+``(path, params, options)`` for assertions.
+"""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+from typing import Any
+
+import stripe
+
+KEY = "sk_test_fake"
+
+
+def obj(values: dict[str, Any]) -> stripe.StripeObject:
+    return stripe.StripeObject.construct_from(values, KEY)
+
+
+class FakeStripe:
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, dict[str, Any], dict[str, Any]]] = []
+        self.raise_on: dict[str, stripe.StripeError] = {}
+        self.requirements: list[dict[str, Any]] = []
+        self.transfers_status = "pending"
+        self.transfers_status_for: dict[str, str] = {}  # per-account override
+        self.balance = {"available": [{"amount": 0, "currency": "eur"}], "pending": [{"amount": 0, "currency": "eur"}]}
+        self.transfers: list[dict[str, Any]] = []
+        self.payment_status = "succeeded"
+        self._n = 0
+
+        def endpoint(path: str, result):
+            def call(*args: Any, params: dict[str, Any] | None = None, options: dict[str, Any] | None = None):
+                params = dict(params or {})
+                if args:
+                    params["_id"] = args[0]
+                self.calls.append((path, params, dict(options or {})))
+                for key in (
+                    path,
+                    f"{path}:{params.get('_id')}",
+                ):  # "v2.accounts.retrieve:acct_test_1" = one account only
+                    if key in self.raise_on:
+                        raise self.raise_on[key]
+                return result(params)
+
+            return call
+
+        accounts_v2 = SimpleNamespace(
+            create=endpoint("v2.accounts.create", lambda p: obj({"id": self._next("acct")})),
+            update=endpoint("v2.accounts.update", lambda p: obj({"id": p["_id"]})),
+            retrieve=endpoint("v2.accounts.retrieve", self._account),
+            close=endpoint("v2.accounts.close", lambda p: obj({"id": p["_id"]})),
+        )
+        links = SimpleNamespace(
+            create=endpoint("v2.account_links.create", lambda p: obj({"url": "https://connect.stripe.com/setup/c/x"}))
+        )
+        self.v2 = SimpleNamespace(core=SimpleNamespace(accounts=accounts_v2, account_links=links))
+        self.v1 = SimpleNamespace(
+            accounts=SimpleNamespace(
+                external_accounts=SimpleNamespace(
+                    create=endpoint(
+                        "v1.external_accounts.create",
+                        lambda p: obj({"id": "ba_1", "last4": p["external_account"]["account_number"][-4:]}),
+                    )
+                )
+            ),
+            files=SimpleNamespace(create=endpoint("v1.files.create", lambda p: obj({"id": self._next("file")}))),
+            balance=SimpleNamespace(retrieve=endpoint("v1.balance.retrieve", lambda p: obj(self.balance))),
+            transfers=SimpleNamespace(
+                list=endpoint("v1.transfers.list", lambda p: obj({"object": "list", "data": self.transfers}))
+            ),
+            payment_intents=SimpleNamespace(
+                create=endpoint(
+                    "v1.payment_intents.create",
+                    lambda p: obj(
+                        {"id": "pi_1", "client_secret": "pi_1_secret_x", "status": "requires_payment_method"}
+                    ),
+                ),
+                retrieve=endpoint(
+                    "v1.payment_intents.retrieve", lambda p: obj({"id": p["_id"], "status": self.payment_status})
+                ),
+            ),
+        )
+
+    def _next(self, prefix: str) -> str:
+        self._n += 1
+        return f"{prefix}_test_{self._n}"
+
+    def _account(self, params: dict[str, Any]) -> stripe.StripeObject:
+        return obj(
+            {
+                "id": params["_id"],
+                "requirements": {"entries": self.requirements},
+                "configuration": {
+                    "recipient": {
+                        "capabilities": {
+                            "stripe_balance": {
+                                "stripe_transfers": {
+                                    "status": self.transfers_status_for.get(params["_id"], self.transfers_status)
+                                }
+                            }
+                        }
+                    }
+                },
+            }
+        )
+
+    def due(
+        self, *fields: str, error: str | None = None, deadline: str = "currently_due", awaiting: str = "user"
+    ) -> None:
+        """Make the fake account report these requirement fields (currently due, on the seller, by default)."""
+        for f in fields:
+            entry: dict[str, Any] = {
+                "description": f,
+                "minimum_deadline": {"status": deadline},
+                "awaiting_action_from": awaiting,
+                "errors": [],
+            }
+            if error:
+                entry["errors"] = [{"code": "verification_failed", "description": error}]
+            self.requirements.append(entry)
+
+    def last(self, path: str) -> tuple[dict[str, Any], dict[str, Any]]:
+        matches = [(p, o) for name, p, o in self.calls if name == path]
+        assert matches, f"no call to {path}; calls: {[c[0] for c in self.calls]}"
+        return matches[-1]
+
+    def count(self, path: str) -> int:
+        return sum(1 for name, _, _ in self.calls if name == path)

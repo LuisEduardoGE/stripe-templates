@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Shop handmade mugs</h1>
+{% if sellers %}
+  <ul>
+    {% for s in sellers %}<li><a href="/shop/{{ s.id }}">{{ s.display_name }}</a></li>{% endfor %}
+  </ul>
+{% else %}
+  <p>No shops are open yet.</p>
+{% endif %}
+<p><a href="/sellers/new">Sell on Mugs &amp; Co</a></p>
+{% endblock %}
