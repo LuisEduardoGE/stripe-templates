@@ -25,6 +25,7 @@ class FakeStripe:
         self.raise_on: dict[str, stripe.StripeError] = {}
         self.requirements: list[dict[str, Any]] = []
         self.transfers_status = "pending"
+        self.transfers_status_for: dict[str, str] = {}  # per-account override
         self.balance = {"available": [{"amount": 0, "currency": "eur"}], "pending": [{"amount": 0, "currency": "eur"}]}
         self.transfers: list[dict[str, Any]] = []
         self.payment_status = "succeeded"
@@ -90,7 +91,13 @@ class FakeStripe:
                 "requirements": {"entries": self.requirements},
                 "configuration": {
                     "recipient": {
-                        "capabilities": {"stripe_balance": {"stripe_transfers": {"status": self.transfers_status}}}
+                        "capabilities": {
+                            "stripe_balance": {
+                                "stripe_transfers": {
+                                    "status": self.transfers_status_for.get(params["_id"], self.transfers_status)
+                                }
+                            }
+                        }
                     }
                 },
             }

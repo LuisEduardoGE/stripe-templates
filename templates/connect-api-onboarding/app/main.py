@@ -1,13 +1,14 @@
 from __future__ import annotations
 
+import uuid
 from collections.abc import Callable
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
 import stripe
-from fastapi import FastAPI, Request
-from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.datastructures import UploadFile
@@ -28,6 +29,7 @@ STEP_LABELS = {
 }
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024  # Stripe's limit for identity documents
 UPLOAD_TYPES = {"image/png", "image/jpeg"}
+PRODUCT = {"name": "Handmade mug", "amount_cents": 2500}  # demo catalog: one product per seller
 OUTAGE = "Stripe can't be reached right now. Nothing was saved; please try again in a minute."
 
 templates = Jinja2Templates(directory=HERE / "templates")
@@ -260,5 +262,65 @@ def create_app(settings: Settings | None = None, stripe_client: Any = None) -> F
         except StripeProblem as p:
             return render(request, "error.html", p.status_code, error=p.message)
         return RedirectResponse(url, status_code=303)
+
+    # --- buyer side -----------------------------------------------------------------------------
+
+    def can_sell(seller: Seller) -> bool:
+        return call_stripe(lambda: connect.status(seller.stripe_account_id)).transfers == "active"
+
+    def shop_seller(seller_id: int) -> Seller:
+        seller = store.get(seller_id)
+        if seller is None:
+            raise HTTPException(status_code=404, detail="No such shop")
+        return seller
+
+    @app.get("/", response_class=HTMLResponse)
+    def home(request: Request) -> Response:
+        # One Stripe call per seller keeps the demo simple; a real platform would cache the capability
+        # status from webhooks (v2.core.account[configuration.recipient].capability_status_updated).
+        try:
+            sellers = [s for s in store.list() if can_sell(s)]
+        except StripeProblem as p:
+            return render(request, "error.html", p.status_code, error=p.message)
+        return render(request, "home.html", sellers=sellers, product=PRODUCT)
+
+    @app.get("/shop/{seller_id}", response_class=HTMLResponse)
+    def shop(request: Request, seller_id: int) -> Response:
+        seller = shop_seller(seller_id)
+        try:
+            if not can_sell(seller):
+                return render(request, "error.html", 409, error=f"{seller.display_name} isn't ready to sell yet.")
+        except StripeProblem as p:
+            return render(request, "error.html", p.status_code, error=p.message)
+        return render(
+            request, "shop.html", seller=seller, product=PRODUCT, publishable_key=settings.stripe_publishable_key
+        )
+
+    @app.post("/shop/{seller_id}/pay")
+    def pay(seller_id: int, idempotency_key: str | None = Header(default=None)) -> Response:
+        seller = shop_seller(seller_id)
+        try:
+            if not can_sell(seller):
+                return JSONResponse({"error": "This seller can't receive payments yet"}, status_code=409)
+            secret = call_stripe(
+                lambda: connect.create_payment(
+                    seller.stripe_account_id, PRODUCT["amount_cents"], idempotency_key or uuid.uuid4().hex
+                )
+            )
+        except StripeProblem as p:
+            return JSONResponse({"error": p.message}, status_code=p.status_code)
+        return JSONResponse({"client_secret": secret})
+
+    @app.get("/shop/{seller_id}/done", response_class=HTMLResponse)
+    def done(request: Request, seller_id: int, payment_intent: str = "") -> Response:
+        seller = shop_seller(seller_id)
+        if not payment_intent.startswith("pi_"):
+            raise HTTPException(status_code=404, detail="Unknown payment")
+        try:
+            status = call_stripe(lambda: connect.payment_status(payment_intent))
+        except StripeProblem as p:
+            return render(request, "error.html", p.status_code, error=p.message)
+        # The redirect URL is not proof of payment; only the PaymentIntent's status is.
+        return render(request, "done.html", seller=seller, paid=status == "succeeded", status=status)
 
     return app

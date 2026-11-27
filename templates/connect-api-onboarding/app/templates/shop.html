@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block head %}
+{# Always load Stripe.js from js.stripe.com, without an SRI hash: Stripe updates v3 in place, so a pinned hash would break checkout. #}
+<script src="https://js.stripe.com/v3/"></script>
+{% endblock %}
+{% block content %}
+<h1>{{ seller.display_name }}</h1>
+<h2>{{ product.name }}</h2>
+<p class="price">€{{ product.amount_cents | money }}</p>
+<form id="payment-form">
+  <div id="payment-element"><!-- Stripe's card fields: card data never touches this platform --></div>
+  <button id="pay" type="submit" disabled>Pay €{{ product.amount_cents | money }}</button>
+  <p id="payment-error" class="error" role="alert"></p>
+</form>
+<script>
+(async () => {
+  const stripe = Stripe({{ publishable_key | tojson }});
+  const pay = document.getElementById("pay");
+  const showError = (msg) => { document.getElementById("payment-error").textContent = msg; };
+  // One idempotency key per page view: a retried request reuses the same PaymentIntent.
+  const res = await fetch("/shop/{{ seller.id }}/pay", {method: "POST", headers: {"Idempotency-Key": crypto.randomUUID()}});
+  const body = await res.json();
+  if (!res.ok) { showError(body.error || "Payments are unavailable right now."); return; }
+  const elements = stripe.elements({clientSecret: body.client_secret});
+  elements.create("payment").mount("#payment-element");
+  pay.disabled = false;
+  document.getElementById("payment-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    pay.disabled = true;
+    const {error} = await stripe.confirmPayment({
+      elements,
+      confirmParams: {return_url: `${location.origin}/shop/{{ seller.id }}/done`},
+    });
+    if (error) { showError(error.message); pay.disabled = false; }
+  });
+})();
+</script>
+{% endblock %}
