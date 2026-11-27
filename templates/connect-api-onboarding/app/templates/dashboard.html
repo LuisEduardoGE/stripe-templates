@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>{{ seller.display_name }}</h1>
+{% if ready %}
+  <p class="ok">Ready to sell. Your shop is live: <a href="/shop/{{ seller.id }}">view your shop</a>.</p>
+{% elif plan.steps %}
+  <h2>Finish setting up payouts</h2>
+  <ol class="steps">
+    {% for step in plan.steps %}
+      <li><a href="/onboarding/{{ step }}">{{ labels[step] }}</a>
+        {% for message in plan.errors.get(step, []) %}<p class="error">{{ message }}</p>{% endfor %}</li>
+    {% endfor %}
+  </ol>
+{% elif not plan.unknown %}
+  <p>Stripe is checking your details. This usually takes a few seconds; refresh this page.</p>
+{% endif %}
+{% if plan.unknown %}
+  <h2>Stripe needs to verify something directly</h2>
+  <p>A few checks can only be completed on Stripe's own secure page.</p>
+  <form method="post" action="/dashboard/verify-with-stripe"><button type="submit">Continue with Stripe</button></form>
+{% endif %}
+{% if balance %}
+  <h2>Earnings</h2>
+  <dl class="balance"><dt>On the way</dt><dd>€{{ balance.pending_cents | money }}</dd>
+    <dt>Available for payout</dt><dd>€{{ balance.available_cents | money }}</dd></dl>
+  {% if balance.transfers %}
+    <h3>Recent sales</h3>
+    <ul>{% for id, amount, created in balance.transfers %}<li>€{{ amount | money }} <code>{{ id }}</code></li>{% endfor %}</ul>
+  {% endif %}
+{% endif %}
+{% endblock %}

@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% from "_fields.html" import field %}
+{% block content %}
+<h1>Payout bank account</h1>
+<p>We pay your earnings to this account in euros.</p>
+<form method="post" action="/onboarding/bank">
+  {{ field("iban", "IBAN", values, errors, autocomplete="off", hint="For example BE62 5100 0754 7061") }}
+  {{ field("holder", "Account holder name", values, errors, autocomplete="name") }}
+  <button type="submit">Save bank account</button>
+</form>
+{% endblock %}
