@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 Step = Literal["details", "bank", "terms", "document"]
-STEP_ORDER: tuple[Step, ...] = ("details", "bank", "terms", "document")
+STEP_ORDER: tuple[Step, ...] = ("terms", "details", "bank", "document")
 
 # First matching prefix wins, so the more specific `documents` prefix comes before `identity.individual.`.
 _PREFIXES: tuple[tuple[str, Step], ...] = (

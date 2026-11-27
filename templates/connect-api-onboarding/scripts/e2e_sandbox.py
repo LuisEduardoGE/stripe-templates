@@ -76,6 +76,8 @@ def main() -> int:
             expect(c.post("/sellers/new", data={"email": "e2e-seller@example.com", "display_name": "E2E mugs"}), 303)
             account_id = app.state.store.get(1).stripe_account_id
             step(f"seller signed up, connected account {account_id}")
+            expect(c.post("/onboarding/terms", data={"accept": "yes"}, headers={"User-Agent": "e2e-sandbox"}), 303)
+            step("Stripe terms accepted (first, so Stripe evaluates a complete account)")
             expect(
                 c.post(
                     "/onboarding/details",
@@ -95,8 +97,6 @@ def main() -> int:
             step("personal details sent")
             expect(c.post("/onboarding/bank", data={"iban": "BE62 5100 0754 7061", "holder": "Jenny Rosen"}), 303)
             step("test IBAN added")
-            expect(c.post("/onboarding/terms", data={"accept": "yes"}, headers={"User-Agent": "e2e-sandbox"}), 303)
-            step("Stripe terms accepted")
             wait_for(c, "Ready to sell")
             step("Stripe verified the seller: transfers active, no requirements left")
 

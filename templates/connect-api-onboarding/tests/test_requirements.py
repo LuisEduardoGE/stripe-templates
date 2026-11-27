@@ -25,7 +25,9 @@ def test_field_maps_to_page(field, step):
     assert plan_steps([req(field)]).steps == [step]
 
 
-def test_steps_are_deduplicated_and_ordered():
+def test_terms_come_first_then_details_bank():
+    # Terms first: if Stripe evaluates the account before the ToS arrives, the capability goes
+    # "restricted" and recovers only ~1 min later (measured in the sandbox). Terms-first: active in ~10 s.
     plan = plan_steps(
         [
             req("identity.attestations.terms_of_service.account.date"),
@@ -34,7 +36,7 @@ def test_steps_are_deduplicated_and_ordered():
             req("identity.individual.given_name"),
         ]
     )
-    assert plan.steps == ["details", "bank", "terms"]
+    assert plan.steps == ["terms", "details", "bank"]
 
 
 def test_unmapped_requirement_goes_to_fallback():

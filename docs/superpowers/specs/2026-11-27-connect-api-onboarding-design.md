@@ -1,6 +1,6 @@
 # Design: `templates/connect-api-onboarding`
 
-Date: 2026-11-27 · Status: awaiting approval
+Date: 2026-11-27 · Status: approved 2026-11-27 (built; see the template README for what changed during the build)
 
 ## Intent
 
