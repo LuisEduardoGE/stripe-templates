@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
+from datetime import UTC, datetime
 from typing import Annotated, Any
 from urllib.parse import urlsplit
 
@@ -13,6 +14,7 @@ from fastapi.responses import JSONResponse, Response
 from starlette.middleware.sessions import SessionMiddleware
 
 from app.config import Settings
+from app.registry import FieldSpec, Plan, build_update, field_for_param, plan
 from app.store import Seller, SellerStore
 from app.stripe_service import ConnectService, build_client
 
@@ -45,7 +47,7 @@ def call_stripe(fn: Callable[[], Any]) -> Any:
         return fn()
     except stripe.InvalidRequestError as exc:
         # Stripe rejected a value (e.g. "Invalid URL."): the seller can fix it, so show Stripe's words.
-        raise StripeProblem(exc.user_message or str(exc), 400) from exc
+        raise StripeProblem(exc.user_message or str(exc), 400, field_for_param(exc.param)) from exc
     except (stripe.APIConnectionError, stripe.APIError, stripe.RateLimitError) as exc:
         log.warning("Stripe unavailable: %s (request %s)", type(exc).__name__, exc.request_id)
         raise StripeProblem(OUTAGE, 502) from exc
@@ -71,6 +73,35 @@ def require_seller(request: Request) -> Seller:
 
 def seller_json(seller: Seller) -> dict[str, Any]:
     return {"id": seller.id, "email": seller.email, "display_name": seller.display_name}
+
+
+def field_json(spec: FieldSpec, error: str | None) -> dict[str, Any]:
+    return {
+        "field": spec.field,
+        "label": spec.label,
+        "kind": spec.kind,
+        "step": spec.step,
+        "options": [list(o) for o in spec.options],
+        "error": error,
+    }
+
+
+def plan_json(p: Plan) -> dict[str, Any]:
+    return {
+        "steps": [{"id": s.id, "state": s.state, "errors": s.errors} for s in p.steps],
+        "fields": [field_json(f, p.field_errors.get(f.field)) for f in p.fields],
+        "later": [field_json(f, None) for f in p.later],
+        "documents": p.documents,
+        "unknown": p.unknown,
+    }
+
+
+async def json_object(request: Request) -> dict[str, Any] | None:
+    try:
+        body = await request.json()
+    except ValueError:
+        return None
+    return body if isinstance(body, dict) else None
 
 
 def create_app(settings: Settings | None = None, stripe_client: Any = None) -> FastAPI:
@@ -140,6 +171,36 @@ def create_app(settings: Settings | None = None, stripe_client: Any = None) -> F
 
     @app.get("/api/me")
     def me(seller: Annotated[Seller, Depends(require_seller)]) -> dict[str, Any]:
-        return {"seller": seller_json(seller)}
+        status = call_stripe(lambda: connect.status(seller.stripe_account_id))
+        p = plan(status.requirements)
+        return {
+            "seller": seller_json(seller),
+            **plan_json(p),
+            "ready": status.transfers == "active" and not p.blocking,
+            "transfers": status.transfers,
+            "test_mode": settings.test_mode,
+            "publishable_key": settings.stripe_publishable_key,
+        }
+
+    @app.post("/api/onboarding/terms")
+    async def accept_terms(request: Request, seller: Annotated[Seller, Depends(require_seller)]) -> Response:
+        body = await json_object(request)
+        if body is None or body.get("accept") is not True:
+            return error_response("Accept the terms of service to continue", 400)
+        ip = request.client.host if request.client else ""
+        user_agent = request.headers.get("user-agent", "")
+        call_stripe(lambda: connect.accept_terms(seller.stripe_account_id, ip, user_agent, datetime.now(UTC)))
+        return Response(status_code=204)
+
+    @app.post("/api/onboarding/fields")
+    async def submit_fields(request: Request, seller: Annotated[Seller, Depends(require_seller)]) -> Response:
+        body = await json_object(request)
+        if body is None:
+            return error_response("Send a JSON object of field values", 400)
+        params, errors = build_update({k: str(v) if v is not None else "" for k, v in body.items()})
+        if errors:
+            return JSONResponse({"errors": errors}, status_code=400)
+        call_stripe(lambda: connect.update_fields(seller.stripe_account_id, params))
+        return Response(status_code=204)
 
     return app
