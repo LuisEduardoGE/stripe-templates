@@ -24,8 +24,6 @@ describe("appRoutes", () => {
   });
 
   it.each([
-    ["/payouts", "Payouts"],
-    ["/payouts/step/terms", "Stripe terms"],
     ["/settings/profile", "Profile"],
     ["/settings/payout-methods", "Payout methods"],
     ["/settings/billing", "Billing"],
@@ -36,6 +34,34 @@ describe("appRoutes", () => {
     render(<RouterProvider router={router} />);
 
     expect(await screen.findByRole("heading", { name: title })).toBeInTheDocument();
+    expect(screen.getByTestId("sidebar")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["/payouts", "Set up payouts"],
+    ["/payouts/step/terms", "Stripe terms"],
+  ])("renders the onboarding screen at %s inside the shell", async (path, title) => {
+    const me = {
+      seller: { id: 1, email: "a@b.c", display_name: "Shop" },
+      steps: [{ id: "terms", state: "todo", errors: [] }],
+      fields: [],
+      later: [],
+      documents: [],
+      unknown: [],
+      ready: false,
+      transfers: "pending",
+      test_mode: true,
+      publishable_key: "pk_test_x",
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>().mockImplementation(async () => json(200, me)),
+    );
+    const router = createMemoryRouter(appRoutes(createApi("/api", vi.fn())), { initialEntries: [path] });
+
+    render(<RouterProvider router={router} />);
+
+    expect(await screen.findByText(title)).toBeInTheDocument();
     expect(screen.getByTestId("sidebar")).toBeInTheDocument();
   });
 });

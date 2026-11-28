@@ -1,14 +1,14 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 import type { Api } from "./api";
-import { PayoutsLink, PayoutsNavigationProvider } from "./navigation";
+import { Button } from "../../components/ui/button";
+import { PayoutsLink, PayoutsNavigationProvider, type PayoutsLinkProps } from "./navigation";
 import { SignupPage } from "./SignupPage";
 
-function FakeLink({ to, className, children }: { to: string; className?: string; children: ReactNode }) {
+function FakeLink({ to, children, ...rest }: PayoutsLinkProps) {
   return (
-    <a href={`#${to}`} data-fake-link className={className}>
+    <a href={`#${to}`} data-fake-link {...rest}>
       {children}
     </a>
   );
@@ -18,7 +18,11 @@ describe("payouts navigation (no router mounted)", () => {
   it("navigates through the injected navigate after sign-up", async () => {
     const user = userEvent.setup();
     const navigate = vi.fn();
-    const api = { signup: vi.fn().mockResolvedValue({ seller: { id: 1, email: "a@b.c", display_name: "Shop" } }) };
+    const api = {
+      signup: vi.fn().mockResolvedValue({
+        seller: { id: 1, email: "a@b.c", display_name: "Shop" },
+      }),
+    };
     render(
       <PayoutsNavigationProvider navigate={navigate} LinkComponent={FakeLink}>
         <SignupPage api={api as unknown as Api} />
@@ -46,6 +50,23 @@ describe("payouts navigation (no router mounted)", () => {
     expect(link).toHaveAttribute("href", "#/payouts/step/bank");
     expect(link).toHaveAttribute("data-fake-link");
     expect(link).toHaveClass("x");
+  });
+
+  it("forwards extra props, so Button asChild can wrap it", async () => {
+    const onClick = vi.fn((e: { preventDefault: () => void }) => e.preventDefault());
+    render(
+      <PayoutsNavigationProvider navigate={vi.fn()} LinkComponent={FakeLink}>
+        <Button asChild variant="outline">
+          <PayoutsLink to="/payouts" data-testid="go" onClick={onClick}>
+            Go
+          </PayoutsLink>
+        </Button>
+      </PayoutsNavigationProvider>,
+    );
+    const link = screen.getByTestId("go");
+    expect(link).toHaveAttribute("data-slot", "button");
+    await userEvent.setup().click(link);
+    expect(onClick).toHaveBeenCalled();
   });
 
   it("explains what is missing when no provider is mounted", () => {

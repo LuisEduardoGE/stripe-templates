@@ -1,9 +1,22 @@
-import { createContext, useContext, useMemo, type ComponentType, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useMemo,
+  type ComponentPropsWithoutRef,
+  type ComponentType,
+  type ReactNode,
+  type Ref,
+} from "react";
 
 // The feature never imports a router. The host app injects how to navigate and how to render a
 // link: react-router in the Vite shell, next/link + useRouter().push in a Next.js app.
 
-export type PayoutsLinkComponent = ComponentType<{ to: string; className?: string; children: ReactNode }>;
+export type PayoutsLinkProps = Omit<ComponentPropsWithoutRef<"a">, "href"> & {
+  to: string;
+  ref?: Ref<HTMLAnchorElement>;
+  children: ReactNode;
+};
+export type PayoutsLinkComponent = ComponentType<PayoutsLinkProps>;
 
 interface PayoutsNavigation {
   navigate: (to: string) => void;
@@ -31,11 +44,8 @@ export function usePayoutsNavigate(): (to: string) => void {
   return useNavigation().navigate;
 }
 
-export function PayoutsLink({ to, className, children }: { to: string; className?: string; children: ReactNode }) {
+/** Extra props (ref, data-*, handlers) are forwarded, so `<Button asChild><PayoutsLink/></Button>` works. */
+export function PayoutsLink(props: PayoutsLinkProps) {
   const { LinkComponent } = useNavigation();
-  return (
-    <LinkComponent to={to} className={className}>
-      {children}
-    </LinkComponent>
-  );
+  return <LinkComponent {...props} />;
 }
