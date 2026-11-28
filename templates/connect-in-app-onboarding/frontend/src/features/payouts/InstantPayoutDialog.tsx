@@ -77,7 +77,11 @@ export function InstantPayoutDialog({ api, keys, cards, instantAvailable, onPaid
   return (
     <Dialog open={open} onOpenChange={(next) => setOpen(next || inFlight)}>
       <DialogTrigger asChild>
-        <Button type="button">Pay out now</Button>
+        {/* Disabled, not removed, at a zero balance: paying out the whole balance reloads it to 0 while
+            the dialog still shows "Payout sent". */}
+        <Button type="button" disabled={instantAvailable <= 0}>
+          Pay out now
+        </Button>
       </DialogTrigger>
       <DialogContent onEscapeKeyDown={holdOpen} onPointerDownOutside={holdOpen} onInteractOutside={holdOpen}>
         {/* Mounted per opening: each opening starts with a fresh form (the keys live on the screen). */}

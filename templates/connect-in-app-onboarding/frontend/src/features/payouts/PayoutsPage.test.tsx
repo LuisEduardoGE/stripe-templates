@@ -119,7 +119,7 @@ describe("PayoutsPage earnings", () => {
     expect(instantPayout.mock.calls[1][1]).toBe(instantPayout.mock.calls[0][1]);
   });
 
-  it("hides Pay out now without an instant-capable card or instant balance", async () => {
+  it("disables Pay out now without an instant balance", async () => {
     const overview = makeOverview({ instant_available: 0 });
     const api = {
       ...money({ payouts: vi.fn().mockResolvedValue(overview) }),
@@ -130,8 +130,7 @@ describe("PayoutsPage earnings", () => {
         <PayoutsPage api={api} />
       </Providers>,
     );
-    await screen.findByRole("region", { name: "Earnings" });
-    expect(screen.queryByRole("button", { name: "Pay out now" })).not.toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Pay out now" })).toBeDisabled();
   });
 });
 

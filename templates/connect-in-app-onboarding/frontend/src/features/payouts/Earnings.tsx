@@ -36,7 +36,7 @@ export function Earnings({ api, testMode }: EarningsProps) {
           <Amount label="Pending" cents={data.pending} />
           <Amount label="Instant available" cents={data.instant_available} />
         </dl>
-        {instantCards.length > 0 && data.instant_available > 0 && (
+        {instantCards.length > 0 && (
           <div>
             <InstantPayoutDialog
               api={api}
