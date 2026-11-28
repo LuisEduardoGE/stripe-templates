@@ -36,11 +36,13 @@ describe("ProfilePage", () => {
     expect(within(section("More about you")).getByText("No")).toBeInTheDocument(); // option label, not "none"
   });
 
-  it('shows "On file" for the ID number, which Stripe never returns', async () => {
+  it("explains that Stripe never shows ID numbers back", async () => {
     render(<ProfilePage api={fakeApi()} />);
     await screen.findByText("Jenny");
     const row = screen.getByText("National register number").closest("div") as HTMLElement;
-    expect(within(row).getByText("On file")).toBeInTheDocument();
+    expect(
+      within(row).getByText("Stripe never shows ID numbers back. Send a new one to replace it."),
+    ).toBeInTheDocument();
     const website = screen.getByText("Website").closest("div") as HTMLElement;
     expect(within(website).getByText("Not provided")).toBeInTheDocument();
   });
@@ -65,13 +67,11 @@ describe("ProfilePage", () => {
 
   it("shows Stripe's field error under the input and keeps the form open", async () => {
     const user = userEvent.setup();
-    const submitFields = vi
-      .fn()
-      .mockRejectedValue(
-        new ApiError(400, "Website must start with https://", {
-          "defaults.profile.business_url": "Website must start with https://",
-        }),
-      );
+    const submitFields = vi.fn().mockRejectedValue(
+      new ApiError(400, "Website must start with https://", {
+        "defaults.profile.business_url": "Website must start with https://",
+      }),
+    );
     render(<ProfilePage api={fakeApi({ submitFields })} />);
     await screen.findByText("Jenny");
     await user.click(within(section("Contact")).getByRole("button", { name: "Edit" }));

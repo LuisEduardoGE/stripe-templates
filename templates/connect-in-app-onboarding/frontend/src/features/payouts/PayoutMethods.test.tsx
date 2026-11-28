@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, createApi } from "./api";
 import { PayoutMethods } from "./PayoutMethods";
 import { cardElement, fakeStripe, resetStripeMocks } from "./stripeTestUtils";
-import { debitCard, json, makeMe, makeOverview } from "./testUtils";
+import { debitCard, iban, json, makeMe, makeOverview } from "./testUtils";
 
 vi.mock("@stripe/react-stripe-js", async () => (await import("./stripeTestUtils")).reactStripeMock);
 vi.mock("@stripe/stripe-js", async () => (await import("./stripeTestUtils")).stripeJsMock);
@@ -103,16 +103,27 @@ describe("PayoutMethods", () => {
     const user = userEvent.setup();
     let finish: () => void = () => {};
     const setDefaultPayoutMethod = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)));
-    const api = fakeApi({ setDefaultPayoutMethod });
+    const secondIban = { ...iban, id: "ba_2", last4: "0000", default: false };
+    const api = fakeApi({
+      setDefaultPayoutMethod,
+      payouts: vi.fn().mockResolvedValue(makeOverview({ methods: [iban, secondIban, debitCard] })),
+    });
     render(<PayoutMethods api={api} />);
     await screen.findByText(/Bank account •••• 3000/);
     expect(within(rowFor("3000")).queryByRole("button", { name: /make default/i })).not.toBeInTheDocument();
-    const button = within(rowFor("5556")).getByRole("button", { name: /make default/i });
+    const button = within(rowFor("0000")).getByRole("button", { name: /make default/i });
     await user.click(button);
-    expect(setDefaultPayoutMethod).toHaveBeenCalledWith("card_1");
+    expect(setDefaultPayoutMethod).toHaveBeenCalledWith("ba_2");
     expect(button).toBeDisabled();
     finish();
     await vi.waitFor(() => expect(api.payouts).toHaveBeenCalledTimes(2));
+  });
+
+  it("never offers Make default for a debit card, which takes instant payouts only", async () => {
+    render(<PayoutMethods api={fakeApi()} />);
+    await screen.findByText(/Bank account •••• 3000/);
+    expect(within(rowFor("5556")).queryByRole("button", { name: /make default/i })).not.toBeInTheDocument();
+    expect(within(rowFor("5556")).getByRole("button", { name: /remove/i })).toBeEnabled();
   });
 
   it("explains, without an error, that payout methods wait for verification", async () => {

@@ -1,5 +1,5 @@
 import { AlertCircle, Info } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Alert, AlertDescription } from "../../components/ui/alert";
 import { Label } from "../../components/ui/label";
 import { ApiError } from "./api";
@@ -8,13 +8,18 @@ import { ApiError } from "./api";
  * Runs a form's submit action. An `ApiError` with `fieldErrors` goes under the matching inputs.
  * Any other failure (e.g. Stripe rejecting an IBAN), or a field error naming something this form
  * does not render (`rendered` lists the names it does), becomes one form-level message too.
+ * A second `run()` while one is in flight (e.g. Enter pressed again) does nothing.
  */
 export function useSubmit(action: () => Promise<unknown>, onDone: () => void, rendered: readonly string[]) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  // A ref, not `busy`: two submits in the same tick both see the old state.
+  const inFlight = useRef(false);
 
   async function run() {
+    if (inFlight.current) return;
+    inFlight.current = true;
     setBusy(true);
     setError(null);
     setFieldErrors({});
@@ -28,6 +33,7 @@ export function useSubmit(action: () => Promise<unknown>, onDone: () => void, re
         setError(e instanceof Error ? e.message : "Something went wrong. Please try again.");
       }
     } finally {
+      inFlight.current = false;
       setBusy(false);
     }
   }

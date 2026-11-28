@@ -202,7 +202,9 @@ class ConnectService:
         return _method(card.to_dict())
 
     def set_default_payout_method(self, account_id: str, method_id: str) -> None:
-        self._find_method(account_id, method_id)
+        # Belgian debit cards only take instant payouts, so scheduled payouts stay on a bank account.
+        if self._find_method(account_id, method_id)["kind"] == "card":
+            raise PayoutRuleError("Debit cards receive instant payouts only.", 409)
         self.client.v1.accounts.external_accounts.update(account_id, method_id, params={"default_for_currency": True})
 
     def remove_payout_method(self, account_id: str, method_id: str) -> None:

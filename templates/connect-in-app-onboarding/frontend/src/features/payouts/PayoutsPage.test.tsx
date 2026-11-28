@@ -1,6 +1,7 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import { ApiError } from "./api";
 import { OnboardingStepPage } from "./OnboardingStepPage";
 import { PayoutsPage } from "./PayoutsPage";
 import { field, makeMe, makeOverview, Providers, steps } from "./testUtils";
@@ -96,6 +97,26 @@ describe("PayoutsPage earnings", () => {
     );
     await screen.findByRole("region", { name: "Earnings" });
     expect(screen.queryByRole("button", { name: "Send test payment" })).not.toBeInTheDocument();
+  });
+
+  it("keeps the instant-payout key on the screen, so reopening the dialog for the same payout reuses it", async () => {
+    const user = userEvent.setup();
+    const instantPayout = vi.fn().mockRejectedValue(new ApiError(502, "Stripe could not be reached."));
+    const api = { ...money({ instantPayout }), me: vi.fn().mockResolvedValue(readyMe()) };
+    render(
+      <Providers>
+        <PayoutsPage api={api} />
+      </Providers>,
+    );
+    await user.click(await screen.findByRole("button", { name: "Pay out now" }));
+    await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: /confirm payout/i }));
+    await screen.findByText("Stripe could not be reached.");
+    await user.keyboard("{Escape}");
+    await vi.waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await user.click(screen.getByRole("button", { name: "Pay out now" }));
+    await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: /confirm payout/i }));
+    await vi.waitFor(() => expect(instantPayout).toHaveBeenCalledTimes(2));
+    expect(instantPayout.mock.calls[1][1]).toBe(instantPayout.mock.calls[0][1]);
   });
 
   it("hides Pay out now without an instant-capable card or instant balance", async () => {

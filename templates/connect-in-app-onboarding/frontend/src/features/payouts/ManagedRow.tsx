@@ -7,6 +7,8 @@ interface ManagedRowProps {
   label: string;
   detail?: ReactNode;
   isDefault: boolean;
+  /** False hides Make default (a debit card can't take scheduled payouts). */
+  canMakeDefault?: boolean;
   onMakeDefault: () => Promise<unknown>;
   onRemove: () => Promise<unknown>;
   /** Runs after a successful change, to reload the list. */
@@ -18,7 +20,15 @@ interface ManagedRowProps {
  * button is disabled; the API answers 409 if a stale list tries anyway and that message shows here).
  * Both buttons are disabled while either request runs.
  */
-export function ManagedRow({ label, detail, isDefault, onMakeDefault, onRemove, onChanged }: ManagedRowProps) {
+export function ManagedRow({
+  label,
+  detail,
+  isDefault,
+  canMakeDefault = true,
+  onMakeDefault,
+  onRemove,
+  onChanged,
+}: ManagedRowProps) {
   const makeDefault = useSubmit(onMakeDefault, onChanged, []);
   const remove = useSubmit(onRemove, onChanged, []);
   const busy = makeDefault.busy || remove.busy;
@@ -30,7 +40,7 @@ export function ManagedRow({ label, detail, isDefault, onMakeDefault, onRemove, 
         {isDefault && <Badge variant="secondary">Default</Badge>}
         {detail}
         <span className="ml-auto flex gap-2">
-          {!isDefault && (
+          {!isDefault && canMakeDefault && (
             <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void makeDefault.run()}>
               {makeDefault.busy ? "Saving…" : "Make default"}
             </Button>

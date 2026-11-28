@@ -4,7 +4,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../..
 import type { Api } from "./api";
 import { formatDate, formatEur } from "./format";
 import { FormAlert, InfoNotice, useSubmit } from "./formParts";
-import { InstantPayoutDialog } from "./InstantPayoutDialog";
+import { createPayoutKeys, InstantPayoutDialog } from "./InstantPayoutDialog";
 import type { TestPayment } from "./types";
 import { isNotVerifiedYet, useResource } from "./useResource";
 
@@ -17,6 +17,8 @@ interface EarningsProps {
 export function Earnings({ api, testMode }: EarningsProps) {
   const load = useCallback(() => api.payouts(), [api]);
   const { data, error, reload } = useResource(load);
+  // Instant-payout idempotency keys live as long as this screen, not one dialog opening.
+  const [payoutKeys] = useState(createPayoutKeys);
 
   if (isNotVerifiedYet(error)) return <InfoNotice message={error!.message} />;
   if (error && !data) return <FormAlert message={error.message} />;
@@ -38,6 +40,7 @@ export function Earnings({ api, testMode }: EarningsProps) {
           <div>
             <InstantPayoutDialog
               api={api}
+              keys={payoutKeys}
               cards={instantCards}
               instantAvailable={data.instant_available}
               onPaid={refresh}

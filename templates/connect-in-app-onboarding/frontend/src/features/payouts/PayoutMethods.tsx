@@ -47,6 +47,7 @@ export function PayoutMethods({ api }: PayoutMethodsProps) {
               label={methodLabel(m)}
               detail={m.instant ? <Badge variant="outline">Instant</Badge> : undefined}
               isDefault={m.default}
+              canMakeDefault={m.kind === "bank"}
               onMakeDefault={() => api.setDefaultPayoutMethod(m.id)}
               onRemove={() => api.removePayoutMethod(m.id)}
               onChanged={() => void reload()}

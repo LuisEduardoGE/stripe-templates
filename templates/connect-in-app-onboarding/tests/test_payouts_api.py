@@ -112,13 +112,23 @@ def test_add_card_is_not_default(seller, fake):
 
 
 def test_set_default(seller, fake):
-    with_methods(fake)
-    r = seller.post("/api/payout-methods/card_1/default")
+    second_iban = {**IBAN, "id": "ba_2", "last4": "0000", "default_for_currency": False}
+    fake.external_accounts = [dict(IBAN), second_iban, dict(CARD)]
+    r = seller.post("/api/payout-methods/ba_2/default")
     assert r.status_code == 204
     params, _ = fake.last("v1.external_accounts.update")
     assert params["_id"] == ACCT
-    assert params["_sub_id"] == "card_1"
+    assert params["_sub_id"] == "ba_2"
     assert params["default_for_currency"] is True
+
+
+def test_set_default_debit_card_is_409(seller, fake):
+    # Belgian debit cards take instant payouts only; scheduled payouts must stay on the bank account.
+    with_methods(fake)
+    r = seller.post("/api/payout-methods/card_1/default")
+    assert r.status_code == 409
+    assert r.json() == {"error": "Debit cards receive instant payouts only."}
+    assert fake.count("v1.external_accounts.update") == 0
 
 
 def test_set_default_unknown_method_is_404(seller, fake):

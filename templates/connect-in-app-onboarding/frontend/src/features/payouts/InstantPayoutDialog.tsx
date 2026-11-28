@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
 import { Button } from "../../components/ui/button";
 import {
   Dialog,
@@ -22,8 +22,41 @@ export const STRIPE_PRICING_URL = "https://stripe.com/pricing#connect";
 const NATIVE_SELECT =
   "flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-base shadow-xs outline-none focus-visible:ring-2 focus-visible:ring-ring md:text-sm";
 
+export interface PayoutKeys {
+  /** The idempotency key for paying `cents` to `destination`, the same one until `forget`. */
+  keyFor(destination: string, cents: number): string;
+  /** After Stripe accepted that payout: a deliberate second one gets a new key. */
+  forget(destination: string, cents: number): void;
+}
+
+/**
+ * Idempotency keys for instant payouts, one per (card, amount). The screen that owns the dialog keeps
+ * one store for its lifetime, so closing and reopening the dialog after a failed attempt (which may
+ * have reached Stripe) reuses the key and Stripe pays at most once. A new amount or card gets a new
+ * key, since Stripe rejects a reused key with different parameters.
+ */
+export function createPayoutKeys(): PayoutKeys {
+  const keys = new Map<string, string>();
+  const slot = (destination: string, cents: number) => `${destination}:${cents}`;
+  return {
+    keyFor(destination, cents) {
+      let key = keys.get(slot(destination, cents));
+      if (!key) {
+        key = globalThis.crypto.randomUUID();
+        keys.set(slot(destination, cents), key);
+      }
+      return key;
+    },
+    forget(destination, cents) {
+      keys.delete(slot(destination, cents));
+    },
+  };
+}
+
 interface InstantPayoutDialogProps {
   api: Pick<Api, "instantPayout">;
+  /** From `createPayoutKeys()`, held by the screen (e.g. in `useState`) so it outlives the dialog. */
+  keys: PayoutKeys;
   /** Payout methods that support instant payouts (debit cards). */
   cards: PayoutMethod[];
   /** Cents. */
@@ -33,55 +66,69 @@ interface InstantPayoutDialogProps {
 }
 
 /** "Pay out now": an instant payout to a debit card, with Stripe's fee notice before confirming. */
-export function InstantPayoutDialog({ api, cards, instantAvailable, onPaid }: InstantPayoutDialogProps) {
+export function InstantPayoutDialog({ api, keys, cards, instantAvailable, onPaid }: InstantPayoutDialogProps) {
   const [open, setOpen] = useState(false);
+  // While a payout is in flight the dialog can't close: its result must be seen, and closing then
+  // reopening must not invite a second attempt before the first has answered.
+  const [inFlight, setInFlight] = useState(false);
+  const holdOpen = (event: Event) => {
+    if (inFlight) event.preventDefault();
+  };
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={(next) => setOpen(next || inFlight)}>
       <DialogTrigger asChild>
         <Button type="button">Pay out now</Button>
       </DialogTrigger>
-      <DialogContent>
-        {/* Mounted per opening: a new opening starts with a fresh form and fresh idempotency keys. */}
-        {open && <PayoutForm api={api} cards={cards} instantAvailable={instantAvailable} onPaid={onPaid} />}
+      <DialogContent onEscapeKeyDown={holdOpen} onPointerDownOutside={holdOpen} onInteractOutside={holdOpen}>
+        {/* Mounted per opening: each opening starts with a fresh form (the keys live on the screen). */}
+        {open && (
+          <PayoutForm
+            api={api}
+            keys={keys}
+            cards={cards}
+            instantAvailable={instantAvailable}
+            onPaid={onPaid}
+            onInFlight={setInFlight}
+          />
+        )}
       </DialogContent>
     </Dialog>
   );
 }
 
-/** "12.34" -> 1234; anything else -> null. */
-function toCents(text: string): number | null {
+/** "12.34" or "12,34" (a decimal comma, as typed in Belgium) -> 1234; anything else -> null. */
+export function toCents(text: string): number | null {
   const match = /^(\d+)(?:[.,](\d{1,2}))?$/.exec(text.trim());
   if (!match) return null;
   return Number(match[1]) * 100 + Number((match[2] ?? "").padEnd(2, "0"));
 }
 
-function PayoutForm({ api, cards, instantAvailable, onPaid }: InstantPayoutDialogProps) {
+function PayoutForm({
+  api,
+  keys,
+  cards,
+  instantAvailable,
+  onPaid,
+  onInFlight,
+}: InstantPayoutDialogProps & { onInFlight: (inFlight: boolean) => void }) {
   const id = useId();
   const [destination, setDestination] = useState(cards[0]?.id ?? "");
   const [amount, setAmount] = useState((instantAvailable / 100).toFixed(2));
   const [amountError, setAmountError] = useState<string | null>(null);
   const [payout, setPayout] = useState<InstantPayout | null>(null);
-  // One key per (opening, amount, card): a re-submit of the same payout (e.g. after a network error)
-  // reuses it so Stripe pays at most once; a new amount or card is a new payout and gets a new key,
-  // since Stripe rejects a reused key with different parameters. Going back to an amount tried earlier
-  // in this opening reuses that amount's key, so an attempt that did reach Stripe is never paid twice.
-  const keys = useRef(new Map<string, string>());
-
-  function keyFor(cents: number): string {
-    const slot = `${destination}:${cents}`;
-    let key = keys.current.get(slot);
-    if (!key) {
-      key = globalThis.crypto.randomUUID();
-      keys.current.set(slot, key);
-    }
-    return key;
-  }
 
   const rendered = cards.length > 1 ? ["amount", "destination"] : ["amount"];
   const { busy, error, fieldErrors, run } = useSubmit(
     async () => {
       const cents = toCents(amount) ?? 0;
-      setPayout(await api.instantPayout({ destination, amount: cents }, keyFor(cents)));
+      onInFlight(true);
+      try {
+        const result = await api.instantPayout({ destination, amount: cents }, keys.keyFor(destination, cents));
+        keys.forget(destination, cents);
+        setPayout(result);
+      } finally {
+        onInFlight(false);
+      }
     },
     () => onPaid?.(),
     rendered,
@@ -163,11 +210,9 @@ function PayoutForm({ api, cards, instantAvailable, onPaid }: InstantPayoutDialo
       <FieldRow id={amountId} label="Amount (EUR)" error={amountMessage}>
         <Input
           id={amountId}
-          type="number"
+          type="text"
           inputMode="decimal"
-          min="0.01"
-          max={(instantAvailable / 100).toFixed(2)}
-          step="0.01"
+          autoComplete="off"
           value={amount}
           onChange={(e) => setAmount(e.target.value)}
           className="tabular-nums"

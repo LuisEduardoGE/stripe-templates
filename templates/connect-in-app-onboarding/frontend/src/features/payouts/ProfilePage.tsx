@@ -64,9 +64,11 @@ export const PROFILE_SECTIONS: { title: string; fields: FieldSpec[] }[] = [
 
 const countryName = (code: string) => EU_COUNTRIES.find(([c]) => c === code)?.[1] ?? code;
 
-/** What to show for a field. Stripe never returns ID numbers, so those read "On file". */
+export const ID_NUMBER_NOTE = "Stripe never shows ID numbers back. Send a new one to replace it.";
+
+/** What to show for a field. Stripe never returns ID numbers, whether or not one was given. */
 function display(field: FieldSpec, values: Profile): string | null {
-  if (field.kind === "id_number") return "On file";
+  if (field.kind === "id_number") return ID_NUMBER_NOTE;
   const value = values[field.field];
   if (!value) return null;
   if (field.kind === "select") return field.options.find(([v]) => v === value)?.[1] ?? value;
