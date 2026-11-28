@@ -16,6 +16,8 @@ class Settings:
     platform_fee_percent: int = 10
     # PEM bundle for networks that intercept TLS (corporate proxies, some antivirus). Usually unset.
     ca_bundle: str | None = None
+    # Folder of the built front end (`make serve`). Unset in dev, where Vite serves the app.
+    serve_frontend: str | None = None
 
     @property
     def test_mode(self) -> bool:
@@ -47,4 +49,5 @@ class Settings:
             base_url=os.environ.get("BASE_URL", "http://localhost:8000").rstrip("/"),
             platform_fee_percent=fee,
             ca_bundle=os.environ.get("STRIPE_CA_BUNDLE") or None,
+            serve_frontend=os.environ.get("SERVE_FRONTEND") or None,
         )

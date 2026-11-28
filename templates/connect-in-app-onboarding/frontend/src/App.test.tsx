@@ -1,0 +1,41 @@
+import { render, screen } from "@testing-library/react";
+import { createMemoryRouter, RouterProvider } from "react-router-dom";
+import { describe, expect, it, vi } from "vitest";
+import { appRoutes } from "./App";
+import { createApi } from "./features/payouts";
+
+function json(status: number, body: unknown) {
+  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+}
+
+describe("appRoutes", () => {
+  it("sends a visitor without a session to sign-up exactly once", async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockImplementation(async () => json(401, { error: "Not signed in" }));
+    vi.stubGlobal("fetch", fetchMock);
+    let router: ReturnType<typeof createMemoryRouter> | undefined = undefined;
+    const api = createApi("/api", () => void router?.navigate("/signup", { replace: true }));
+    router = createMemoryRouter(appRoutes(api), { initialEntries: ["/"] });
+
+    render(<RouterProvider router={router} />);
+
+    expect(await screen.findByRole("button", { name: /create seller account/i })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe("/signup");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["/payouts", "Payouts"],
+    ["/payouts/step/terms", "Stripe terms"],
+    ["/settings/profile", "Profile"],
+    ["/settings/payout-methods", "Payout methods"],
+    ["/settings/billing", "Billing"],
+    ["/settings/documents", "Documents"],
+  ])("renders %s inside the shell", async (path, title) => {
+    const router = createMemoryRouter(appRoutes(createApi("/api", vi.fn())), { initialEntries: [path] });
+
+    render(<RouterProvider router={router} />);
+
+    expect(await screen.findByRole("heading", { name: title })).toBeInTheDocument();
+    expect(screen.getByTestId("sidebar")).toBeInTheDocument();
+  });
+});

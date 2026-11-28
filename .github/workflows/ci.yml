@@ -34,6 +34,15 @@ jobs:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: ${{ matrix.dir }}/requirements*.txt
+      # Templates with a front end (DEC-001: a non-Python template extends the setup step).
+      - uses: actions/setup-node@v4
+        if: hashFiles(format('{0}/frontend/package.json', matrix.dir)) != ''
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: ${{ matrix.dir }}/frontend/package-lock.json
       - run: make -C ${{ matrix.dir }} install
       - run: make -C ${{ matrix.dir }} lint
       - run: make -C ${{ matrix.dir }} test
+      - if: hashFiles(format('{0}/frontend/package.json', matrix.dir)) != ''
+        run: make -C ${{ matrix.dir }} build

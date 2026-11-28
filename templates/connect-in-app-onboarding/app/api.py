@@ -7,12 +7,13 @@ import re
 import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Annotated, Any
 from urllib.parse import urlsplit
 
 import stripe
 from fastapi import Depends, FastAPI, Request
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response
 from starlette.datastructures import UploadFile
 from starlette.middleware.sessions import SessionMiddleware
 
@@ -27,6 +28,9 @@ PLATFORM_ERROR = "Something is wrong with this platform's payment setup. Nothing
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024  # Stripe's limit for identity documents
 UPLOAD_TYPES = {"image/png", "image/jpeg"}
 UPLOAD_ERROR = "Upload a PNG or JPEG photo of 10 MB or less"
+# Fixed types for the built app: guessing reads the OS (the Windows registry often says text/plain for
+# .js, and browsers refuse module scripts served that way).
+ASSET_TYPES = {".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml"}
 OUTAGE = "Stripe can't be reached right now. Nothing was saved; please try again in a minute."
 
 
@@ -352,4 +356,29 @@ def create_app(settings: Settings | None = None, stripe_client: Any = None) -> F
     def profile(seller: Annotated[Seller, Depends(require_seller)]) -> Response:
         return JSONResponse({"values": call_stripe(lambda: connect.profile(seller.stripe_account_id))})
 
+    if settings.serve_frontend:
+        serve_frontend(app, Path(settings.serve_frontend))
+
     return app
+
+
+def serve_frontend(app: FastAPI, dist: Path) -> None:
+    """`make serve`: serve the built React app on the API's origin. Registered after every API route.
+
+    Real files (``/assets/...``) are sent as they are; any other path gets ``index.html`` so the
+    React router can handle it (``/payouts/step/terms`` on reload). Unknown ``/api/...`` paths stay a
+    JSON 404 instead of returning the app.
+    """
+    root = dist.resolve()
+    index = root / "index.html"
+    if not index.is_file():
+        raise RuntimeError(f"SERVE_FRONTEND={dist} has no index.html: run `make build` first")
+
+    @app.get("/{path:path}", include_in_schema=False)
+    def frontend(path: str) -> Response:
+        if path == "api" or path.startswith("api/"):
+            return error_response("Not found", 404)
+        candidate = (root / path).resolve()
+        if path and candidate.is_relative_to(root) and candidate.is_file():
+            return FileResponse(candidate, media_type=ASSET_TYPES.get(candidate.suffix.lower()))
+        return FileResponse(index, media_type="text/html")
