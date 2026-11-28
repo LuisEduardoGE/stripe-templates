@@ -117,6 +117,69 @@ describe("useMe", () => {
     expect(api.me.mock.calls.length).toBeGreaterThan(1);
   });
 
+  it("reports polling until the 60 s cap ends it", async () => {
+    const api = { me: vi.fn().mockResolvedValue(pending()) };
+    const { result } = renderHook(() => useMe(api, { poll: true }));
+    expect(result.current.polling).toBe(true);
+    await tick(57000);
+    expect(result.current.polling).toBe(true);
+    await tick(9000);
+    expect(result.current.polling).toBe(false);
+  });
+
+  it("is not polling when polling is off", () => {
+    const api = { me: vi.fn().mockResolvedValue(pending()) };
+    const { result } = renderHook(() => useMe(api, { poll: false }));
+    expect(result.current.polling).toBe(false);
+  });
+
+  it("checkAgain refreshes now and polls again with a fresh 60 s cap", async () => {
+    const api = { me: vi.fn().mockResolvedValue(pending()) };
+    const { result } = renderHook(() => useMe(api, { poll: true }));
+    await tick(66000);
+    expect(result.current.polling).toBe(false);
+    const before = api.me.mock.calls.length;
+    await act(() => result.current.checkAgain());
+    expect(api.me).toHaveBeenCalledTimes(before + 1);
+    expect(result.current.polling).toBe(true);
+    await tick(30000);
+    expect(api.me.mock.calls.length).toBeGreaterThanOrEqual(before + 10);
+    expect(result.current.polling).toBe(true);
+    await tick(36000);
+    expect(result.current.polling).toBe(false);
+    const after = api.me.mock.calls.length;
+    await tick(30000);
+    expect(api.me).toHaveBeenCalledTimes(after);
+  });
+
+  it("checkAgain restarts the warm-up, so a lagging todo step does not end polling at once", async () => {
+    const todo = makeMe({ steps: steps({ documents: "todo" }) });
+    const api = { me: vi.fn().mockResolvedValue(todo) };
+    const { result } = renderHook(() => useMe(api, { poll: true }));
+    await tick(20000);
+    expect(result.current.polling).toBe(false); // the todo step ended it after the warm-up
+    const before = api.me.mock.calls.length;
+    await act(() => result.current.checkAgain());
+    await tick(12000);
+    expect(api.me.mock.calls.length).toBeGreaterThanOrEqual(before + 4);
+    expect(result.current.polling).toBe(true);
+  });
+
+  it("refreshes once when the tab becomes visible again after polling ended", async () => {
+    const api = { me: vi.fn().mockResolvedValue(pending()) };
+    const { result } = renderHook(() => useMe(api, { poll: true }));
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    act(() => setVisibility("hidden"));
+    await tick(66000);
+    expect(result.current.polling).toBe(false);
+    expect(api.me).toHaveBeenCalledTimes(1); // nothing fetched while hidden
+    act(() => setVisibility("visible"));
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(api.me).toHaveBeenCalledTimes(2);
+    await tick(30000);
+    expect(api.me).toHaveBeenCalledTimes(2); // one refresh, not a new round of polling
+  });
+
   it("exposes load errors and refresh", async () => {
     const api = {
       me: vi.fn().mockRejectedValueOnce(new Error("boom")).mockResolvedValue(pending()),

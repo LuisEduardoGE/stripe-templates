@@ -16,6 +16,9 @@ function settled(me: Me, warm: boolean): boolean {
  * never overlap (the next one is scheduled after the previous settles) and a response older than one
  * already applied is dropped. Polling stops when the account is ready or a step needs the seller, but
  * a todo step is ignored for the first 15 s: Stripe's requirements lag a fresh update by about 10 s.
+ * `polling` says whether that loop is still running; `checkAgain()` refreshes now and starts a new
+ * round (fresh 60 s cap and warm-up). Once polling has ended, the tab becoming visible again refreshes
+ * once, so a seller coming back never looks at a status from before they left.
  *
  * `api` must be stable across renders (create it once or `useMemo` it): the hook refetches when it changes.
  */
@@ -26,6 +29,8 @@ export function useMe(api: Pick<Api, "me">, { poll }: { poll: boolean }) {
   const latest = useRef<Me | null>(null);
   const issued = useRef(0);
   const applied = useRef(0);
+  const [polling, setPolling] = useState(poll);
+  const [round, setRound] = useState(0);
 
   useEffect(() => {
     live.current = true;
@@ -62,15 +67,18 @@ export function useMe(api: Pick<Api, "me">, { poll }: { poll: boolean }) {
     const start = Date.now();
     let timer: ReturnType<typeof setTimeout> | undefined;
     let stopped = false;
+    const end = () => {
+      if (!stopped) setPolling(false);
+    };
 
     const schedule = () => {
       timer = setTimeout(async () => {
         const elapsed = Date.now() - start;
-        if (elapsed > POLL_LIMIT_MS) return;
+        if (elapsed > POLL_LIMIT_MS) return end();
         if (document.visibilityState === "visible") await refresh();
         if (stopped) return;
         const current = latest.current;
-        if (current && settled(current, Date.now() - start < WARM_UP_MS)) return;
+        if (current && settled(current, Date.now() - start < WARM_UP_MS)) return end();
         schedule();
       }, POLL_INTERVAL_MS);
     };
@@ -79,7 +87,24 @@ export function useMe(api: Pick<Api, "me">, { poll }: { poll: boolean }) {
       stopped = true;
       clearTimeout(timer);
     };
+  }, [poll, refresh, round]);
+
+  useEffect(() => {
+    if (!poll || polling) return;
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void refresh();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [poll, polling, refresh]);
+
+  const checkAgain = useCallback(() => {
+    if (poll) {
+      setPolling(true);
+      setRound((r) => r + 1);
+    }
+    return refresh();
   }, [poll, refresh]);
 
-  return { me, error, refresh };
+  return { me, error, refresh, polling, checkAgain };
 }
