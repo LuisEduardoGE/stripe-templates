@@ -16,6 +16,7 @@ into your project, add your test-mode keys and run it. The repo grows one templa
 |---|---|---|
 | [checkout-one-time-payment](templates/checkout-one-time-payment) | Stripe Checkout for a fixed-price product: server-side price catalog, idempotent session creation, payment confirmed with Stripe instead of the success URL | FastAPI |
 | [connect-api-onboarding](templates/connect-api-onboarding) | Stripe Connect marketplace where sellers onboard entirely on the platform's own pages (Accounts v2, no Stripe-hosted onboarding): identity, IBAN, terms, requirements, destination charges with a platform fee, seller balance | FastAPI |
+| [connect-in-app-onboarding](templates/connect-in-app-onboarding) | Stripe Connect where sellers never leave the app: requirement-driven onboarding from a field registry (no account links, no Stripe-hosted pages), IBAN and debit-card payout methods, instant payouts, and a billing card on the same Accounts v2 account (customer configuration) | FastAPI + React |
 
 Related: [fastapi-stripe-webhooks](https://github.com/LuisEduardoGE/fastapi-stripe-webhooks) covers the
 webhook side in depth (signature verification, idempotency, out-of-order events, subscription state).
@@ -36,7 +37,8 @@ webhook side in depth (signature verification, idempotency, out-of-order events,
 | Language | Python 3.12 |
 | Web framework | FastAPI, Uvicorn |
 | Stripe SDK | stripe-python 17.1.0 |
-| Tests / lint | pytest, ruff |
+| Front end (where a template has one) | React + TypeScript (Vite), built by `make build` |
+| Tests / lint | pytest, ruff; Vitest, ESLint for front ends |
 | CI | GitHub Actions (one matrix job per template) |
 
 ## Architecture

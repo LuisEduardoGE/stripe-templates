@@ -25,6 +25,8 @@ are touching. Live repo facts come from `.claude/hooks/context_facts.py`, never 
 | `templates/checkout-one-time-payment/README.md` | Checkout template: API, config, sequence diagram, lessons from production |
 | `templates/connect-api-onboarding/README.md` | Connect template: flow, test values, lessons from the sandbox |
 | `docs/superpowers/specs/2026-11-27-connect-api-onboarding-design.md` | Connect design (constraints measured in the sandbox) |
+| `templates/connect-in-app-onboarding/README.md` | In-app Connect template (React + JSON API): routes, test values, lift guide, lessons |
+| `docs/superpowers/specs/2026-11-28-connect-in-app-onboarding-design.md` | In-app Connect design: goals, anti-goals (no account links), API table |
 | `scaffold/README.md` | Starting README copied by `make new` |
 | `.github/workflows/ci.yml` | How templates are discovered and tested in CI |
 

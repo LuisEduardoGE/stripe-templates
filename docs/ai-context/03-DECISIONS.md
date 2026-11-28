@@ -28,3 +28,14 @@ external-accounts endpoint until v2 supports them; company sellers are a separat
 later; terms first → transfers `active` ~10 s after the IBAN.
 **Decision:** `STEP_ORDER = ("terms", "details", "bank", "document")`.
 **Consequences:** any new onboarding template should collect ToS first.
+
+## DEC-004 — Front-end templates: Vite app in `frontend/`, built by `make build`, CI adds Node (2026-11-28)
+**Context:** `connect-in-app-onboarding` is the first template with a React front end; DEC-001 says a
+non-Python template must extend the CI setup step.
+**Decision:** a template with a front end keeps a Python back end plus a Vite + React + TypeScript app
+in `frontend/` with a committed `package-lock.json`; its Makefile's `install`/`lint`/`test` cover both
+stacks and `build` builds `frontend/dist`. CI (`.github/workflows/ci.yml`) sets up Node 24 with npm
+caching and runs `make build` whenever `<dir>/frontend/package.json` exists. Dev serves one origin
+(Vite proxies `/api`), `make serve` lets FastAPI serve the build.
+**Consequences:** new front-end templates need no CI edit if they follow this layout; a template whose
+front end lives elsewhere, or a back end that isn't Python, still needs a CI change (KI-001).

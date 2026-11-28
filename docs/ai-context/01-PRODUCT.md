@@ -48,3 +48,25 @@ Repo-wide:
   (`app/validation.py` `platform_fee_cents`); only sellers with transfers `active` can sell.
 - Every POST with a foreign `Origin`/`Referer` gets 403 (`app/main.py` `same_origin_posts`).
 - Sellers must be 18+, website must be `https://` (`app/validation.py` `parse_details`).
+
+`templates/connect-in-app-onboarding` (Connect, everything inside a React app; JSON API):
+- **No Stripe-hosted pages and no `account_links` anywhere** (spec anti-goal); requirements the field
+  registry can't satisfy show an in-app support card (`tests/test_onboarding_api.py`
+  `test_no_account_links_anywhere`). Only Stripe UI: Elements card fields (iframes).
+- Accounts v2 with both `recipient` and `customer` configurations, `dashboard: "none"`, BE individuals,
+  EUR (`app/stripe_service.py` `create_account`, `COUNTRY`/`CURRENCY`).
+- Field registry (`app/registry.py` `REGISTRY`) maps requirement field → label, kind, validation, v2
+  update path; step order terms → details → bank → documents → extra (`STEP_ORDER`). Blocking =
+  `currently_due`/`past_due`; `eventually_due` = later; `awaiting_action_from: stripe` = review;
+  ready = no blocking entries and transfers `active` (`app/api.py` `me`).
+- Card numbers never reach the server: `/api/payout-methods/card` takes only `^tok_[A-Za-z0-9_]+$`
+  (`app/api.py` `CARD_TOKEN`); billing cards only via SetupIntent `client_secret`.
+- New IBAN is `default_for_currency: true`; a debit card is never the default and can't be made one
+  (409, BE cards are instant-only); a default method/card can't be removed (409)
+  (`app/stripe_service.py`).
+- `/api/test-payment` (€25.00, fee = `platform_fee_cents(2500, PLATFORM_FEE_PERCENT)`) and
+  `/api/billing/test-charge` (€9.90 off-session) answer 404 unless the key starts `sk_test_`.
+- SQLite columns exactly `id, email, display_name, stripe_account_id, created_at` (`app/store.py`);
+  Profile reads details live from Stripe and never stores them.
+- Same safety as connect-api-onboarding: same-origin guard on non-GET, 32+ char `SESSION_SECRET`,
+  PNG/JPEG uploads ≤ 10 MiB read with `read(MAX+1)`, Stripe error → 400/502/500 mapping.
