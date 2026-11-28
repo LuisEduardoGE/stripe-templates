@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import logging
+
 import stripe
 
 
@@ -131,6 +133,22 @@ def test_no_account_links_anywhere(seller, fake):
     body = seller.get("/api/me").json()
     assert body["unknown"] == ["identity.individual.relationship.title", "risk.review"]
     assert fake.count("v2.account_links.create") == 0
+
+
+def test_unknown_requirements_are_logged_by_field_name(seller, fake, caplog):
+    fake.due("risk.review", "identity.individual.relationship.title", error="Secret detail from Stripe")
+    with caplog.at_level(logging.WARNING, logger="connect_platform"):
+        seller.get("/api/me")
+    warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    assert warnings == ["Unhandled Stripe requirements: ['identity.individual.relationship.title', 'risk.review']"]
+    assert "Secret detail" not in caplog.text and "seller@example.com" not in caplog.text
+
+
+def test_known_requirements_log_nothing(seller, fake, caplog):
+    fake.due("identity.individual.given_name")
+    with caplog.at_level(logging.WARNING, logger="connect_platform"):
+        seller.get("/api/me")
+    assert "Unhandled" not in caplog.text
 
 
 def test_terms_without_a_client_ip_makes_no_stripe_call(settings, fake):

@@ -56,7 +56,7 @@ class FakeStripe:
 
         accounts_v2 = SimpleNamespace(
             create=endpoint("v2.accounts.create", lambda p: obj({"id": self._next("acct")})),
-            update=endpoint("v2.accounts.update", lambda p: obj({"id": p["_id"]})),
+            update=endpoint("v2.accounts.update", self._update_account),
             retrieve=endpoint("v2.accounts.retrieve", self._account),
             close=endpoint("v2.accounts.close", lambda p: obj({"id": p["_id"]})),
         )
@@ -140,6 +140,13 @@ class FakeStripe:
     def _next(self, prefix: str) -> str:
         self._n += 1
         return f"{prefix}_test_{self._n}"
+
+    def _update_account(self, params: dict[str, Any]) -> stripe.StripeObject:
+        # Keep the billing default, like Stripe, so a later retrieve sees it.
+        billing = ((params.get("configuration") or {}).get("customer") or {}).get("billing") or {}
+        if "default_payment_method" in billing:
+            self.default_pm = billing["default_payment_method"]
+        return obj({"id": params["_id"]})
 
     def _account(self, params: dict[str, Any]) -> stripe.StripeObject:
         return obj(

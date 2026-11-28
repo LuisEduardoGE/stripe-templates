@@ -269,6 +269,11 @@ class ConnectService:
     def billing_cards(self, account_id: str) -> list[dict[str, Any]]:
         listing = self.client.v1.payment_methods.list(params={"customer_account": account_id, "type": "card"}).to_dict()
         default = self._default_billing_card(account_id)
+        cards = listing.get("data", [])
+        if default is None and cards:
+            # Stripe doesn't make the first saved card the default: do it, so it can be charged.
+            default = cards[0]["id"]
+            self._set_billing_default(account_id, default)
         return [
             {
                 "id": pm["id"],
@@ -278,8 +283,11 @@ class ConnectService:
                 "exp_year": pm["card"]["exp_year"],
                 "default": pm["id"] == default,
             }
-            for pm in listing.get("data", [])
+            for pm in cards
         ]
+
+    def _set_billing_default(self, account_id: str, pm_id: str) -> None:
+        self.update_fields(account_id, {"configuration": {"customer": {"billing": {"default_payment_method": pm_id}}}})
 
     def _find_card(self, account_id: str, pm_id: str) -> dict[str, Any]:
         for card in self.billing_cards(account_id):
@@ -289,7 +297,7 @@ class ConnectService:
 
     def set_default_billing_card(self, account_id: str, pm_id: str) -> None:
         self._find_card(account_id, pm_id)
-        self.update_fields(account_id, {"configuration": {"customer": {"billing": {"default_payment_method": pm_id}}}})
+        self._set_billing_default(account_id, pm_id)
 
     def remove_billing_card(self, account_id: str, pm_id: str) -> None:
         if self._find_card(account_id, pm_id)["default"]:
@@ -298,9 +306,10 @@ class ConnectService:
 
     def test_charge(self, account_id: str, idempotency_key: str) -> dict[str, Any]:
         """Test mode only: charge the default card off-session, as a platform subscription would."""
-        default = next((c for c in self.billing_cards(account_id) if c["default"]), None)
+        cards = self.billing_cards(account_id)
+        default = next((c for c in cards if c["default"]), None)
         if default is None:
-            raise PayoutRuleError("Add a card first.", 409)
+            raise PayoutRuleError("Choose a default card first." if cards else "Add a card first.", 409)
         intent = self.client.v1.payment_intents.create(
             params={
                 "amount": TEST_CHARGE_CENTS,

@@ -3,6 +3,8 @@ from __future__ import annotations
 import logging
 import sqlite3
 
+import stripe
+
 ACCT = "acct_test_1"
 
 
@@ -50,8 +52,74 @@ def test_set_default_card_updates_v2_customer_config(seller, fake):
     assert params["_id"] == ACCT
 
 
+def test_listing_makes_the_first_card_default_when_none_is(seller, fake):
+    fake.cards = [visa("pm_1"), visa("pm_2", "1111")]
+    r = seller.get("/api/billing/cards")
+    assert [c["default"] for c in r.json()["cards"]] == [True, False]
+    params, _ = fake.last("v2.accounts.update")
+    assert params["_id"] == ACCT
+    assert params["configuration"] == {"customer": {"billing": {"default_payment_method": "pm_1"}}}
+
+
+def test_listing_keeps_an_existing_default(seller, fake):
+    fake.cards = [visa("pm_1"), visa("pm_2")]
+    fake.default_pm = "pm_2"
+    seller.get("/api/billing/cards")
+    assert fake.count("v2.accounts.update") == 0
+
+
+def test_listing_without_cards_sets_no_default(seller, fake):
+    assert seller.get("/api/billing/cards").json() == {"cards": []}
+    assert fake.count("v2.accounts.update") == 0
+
+
+def test_first_saved_card_can_be_charged(seller, fake):
+    fake.cards = [visa("pm_1")]
+    seller.get("/api/billing/cards")
+    r = seller.post("/api/billing/test-charge")
+    assert r.status_code == 201
+    assert fake.last("v1.payment_intents.create")[0]["payment_method"] == "pm_1"
+
+
+def test_test_charge_with_cards_but_stale_default_asks_to_choose(seller, fake):
+    fake.cards = [visa("pm_1")]
+    fake.default_pm = "pm_detached"  # default no longer among the saved cards
+    r = seller.post("/api/billing/test-charge")
+    assert r.status_code == 409
+    assert r.json() == {"error": "Choose a default card first."}
+    assert fake.count("v1.payment_intents.create") == 0
+
+
+def test_declined_charge_is_402_with_stripe_message(seller, fake, caplog):
+    fake.cards = [visa("pm_1")]
+    fake.default_pm = "pm_1"
+    fake.raise_on["v1.payment_intents.create"] = stripe.CardError(
+        "Your card was declined.",
+        None,
+        "card_declined",
+        json_body={"error": {"message": "Your card was declined.", "code": "card_declined"}},
+        headers={"request-id": "req_dec"},
+    )
+    with caplog.at_level(logging.INFO, logger="connect_platform"):
+        r = seller.post("/api/billing/test-charge")
+    assert r.status_code == 402
+    assert r.json() == {"error": "Your card was declined."}
+    assert "card_declined" in caplog.text and "req_dec" in caplog.text
+    assert "seller@example.com" not in caplog.text and "pm_1" not in caplog.text
+
+
+def test_declined_charge_without_user_message_has_a_fallback(seller, fake):
+    fake.cards = [visa("pm_1")]
+    fake.default_pm = "pm_1"
+    fake.raise_on["v1.payment_intents.create"] = stripe.CardError(None, None, "card_declined")
+    r = seller.post("/api/billing/test-charge")
+    assert r.status_code == 402
+    assert r.json() == {"error": "The card was declined."}
+
+
 def test_set_default_unknown_card_is_404(seller, fake):
     fake.cards = [visa("pm_1")]
+    fake.default_pm = "pm_1"
     r = seller.post("/api/billing/cards/pm_other/default")
     assert r.status_code == 404
     assert r.json() == {"error": "No such card"}

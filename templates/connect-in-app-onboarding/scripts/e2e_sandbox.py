@@ -4,9 +4,10 @@ Usage:  make e2e      (reads STRIPE_SECRET_KEY / STRIPE_PUBLISHABLE_KEY from .en
 
 Drives the same routes the React app calls: sign-up, terms, details, IBAN, a debit card for instant
 payouts, a billing card on the account's customer configuration, a test payment and an instant
-payout. Uses Stripe's test values, so verification passes instantly. The connected account it
-creates is closed at the end, even when a step fails (pass --keep to leave it open and inspect it in
-the Dashboard). Never run this with live keys: it refuses to.
+payout. Step 11 signs up a second seller with failing test values so Stripe asks for an ID
+document, which is uploaded in-app. Otherwise Stripe's test values make verification pass instantly.
+The connected accounts it creates are closed at the end, even when a step fails (pass --keep to leave
+them open and inspect them in the Dashboard). Never run this with live keys: it refuses to.
 
 The fee follows PLATFORM_FEE_PERCENT, e.g.  PLATFORM_FEE_PERCENT=1 make e2e
 """
@@ -199,13 +200,11 @@ def main() -> int:
             assert si.status == "succeeded", si.status
             cards = expect(c.get("/api/billing/cards"), 200)["cards"]
             assert len(cards) == 1, cards
-            expect(c.post(f"/api/billing/cards/{cards[0]['id']}/default"), 204)
-            cards = expect(c.get("/api/billing/cards"), 200)["cards"]
-            assert cards[0]["default"] is True, cards
+            assert cards[0]["default"] is True, cards  # the listing makes the first card the default
             charge = expect(c.post("/api/billing/test-charge", headers={"Idempotency-Key": secrets.token_hex(16)}), 201)
             assert charge["status"] == "succeeded" and charge["amount"] == TEST_CHARGE_CENTS, charge
             step(
-                f"7. billing card {cards[0]['brand']} ending {cards[0]['last4']} saved and made default; "
+                f"7. billing card {cards[0]['brand']} ending {cards[0]['last4']} saved, default on its own; "
                 f"off-session charge of {eur(charge['amount'])} EUR {charge['status']}"
             )
 

@@ -56,6 +56,10 @@ def call_stripe(fn: Callable[[], Any]) -> Any:
     """Run a Stripe call; turn its errors into a message the seller can act on."""
     try:
         return fn()
+    except stripe.CardError as exc:
+        # The card was declined: an expected outcome the seller can act on, not a platform bug.
+        log.info("Card declined: code=%s request=%s", exc.code, exc.request_id)
+        raise StripeProblem(exc.user_message or "The card was declined.", 402) from exc
     except stripe.InvalidRequestError as exc:
         # Stripe rejected a value (e.g. "Invalid URL."): the seller can fix it, so show Stripe's words.
         raise StripeProblem(exc.user_message or str(exc), 400, field_for_param(exc.param)) from exc
@@ -196,6 +200,9 @@ def create_app(settings: Settings | None = None, stripe_client: Any = None) -> F
     def me(seller: Annotated[Seller, Depends(require_seller)]) -> dict[str, Any]:
         status = call_stripe(lambda: connect.status(seller.stripe_account_id))
         p = plan(status.requirements)
+        if p.unknown:
+            # Field names only, never values: add a registry entry to handle them in-app.
+            log.warning("Unhandled Stripe requirements: %s", sorted(p.unknown))
         return {
             "seller": seller_json(seller),
             **plan_json(p),
