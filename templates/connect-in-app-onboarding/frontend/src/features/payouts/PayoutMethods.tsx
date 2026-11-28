@@ -82,7 +82,7 @@ export function PayoutMethods({ api }: PayoutMethodsProps) {
 function AddDebitCard({ api, onAdded }: { api: Pick<Api, "addPayoutCard">; onAdded: () => void }) {
   const stripe = useStripe();
   const elements = useElements();
-  const [added, setAdded] = useState<string | null>(null);
+  const [added, setAdded] = useState<PayoutMethod | null>(null);
 
   const { busy, error, run } = useSubmit(
     async () => {
@@ -93,7 +93,7 @@ function AddDebitCard({ api, onAdded }: { api: Pick<Api, "addPayoutCard">; onAdd
       if (result.error || !result.token) throw new Error(result.error?.message ?? "Stripe could not read this card.");
       const method = await api.addPayoutCard(result.token.id);
       card.clear();
-      setAdded(methodLabel(method));
+      setAdded(method);
     },
     onAdded,
     [],
@@ -111,7 +111,11 @@ function AddDebitCard({ api, onAdded }: { api: Pick<Api, "addPayoutCard">; onAdd
       <div className="rounded-md border border-input px-3 py-2.5">
         <CardElement options={{ hidePostalCode: true }} />
       </div>
-      {added && <p className="text-sm text-emerald-700">{added} added. It receives instant payouts.</p>}
+      {added && (
+        <p className="text-sm text-emerald-700">
+          {methodLabel(added)} added.{added.instant && " It receives instant payouts."}
+        </p>
+      )}
       <div>
         <Button type="submit" disabled={busy}>
           {busy ? "Adding…" : "Add debit card"}

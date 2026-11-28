@@ -70,6 +70,19 @@ describe("PayoutMethods", () => {
     await vi.waitFor(() => expect(calls.filter((c) => c.url === "/api/payouts")).toHaveLength(2));
   });
 
+  it.each([
+    [true, "Visa debit card •••• 4444 added. It receives instant payouts."],
+    [false, "Visa debit card •••• 4444 added."],
+  ])("says the new card receives instant payouts only when Stripe says so (instant: %s)", async (instant, text) => {
+    const user = userEvent.setup();
+    fakeStripe.createToken.mockResolvedValue({ token: { id: "tok_visa_debit", card: { last4: "4444" } } });
+    const addPayoutCard = vi.fn().mockResolvedValue({ ...debitCard, id: "card_2", last4: "4444", instant });
+    render(<PayoutMethods api={fakeApi({ addPayoutCard })} />);
+    await screen.findByText(/Bank account •••• 3000/);
+    await user.click(screen.getByRole("button", { name: "Add debit card" }));
+    expect(await screen.findByText(/•••• 4444 added/)).toHaveTextContent(new RegExp(`^${text.replace(/\./g, "\\.")}$`));
+  });
+
   it("shows Stripe.js's message when the card can't be tokenized", async () => {
     const user = userEvent.setup();
     const api = fakeApi();
