@@ -1,6 +1,6 @@
 # Connect in-app onboarding — design
 
-Status: awaiting approval
+Status: approved 2026-11-28
 Template folder: `templates/connect-in-app-onboarding`
 
 ## Intent
