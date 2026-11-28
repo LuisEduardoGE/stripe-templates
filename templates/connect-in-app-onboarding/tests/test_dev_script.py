@@ -23,3 +23,47 @@ def test_commands_run_uvicorn_on_8000_with_the_env_file_and_vite():
     assert api[api.index("--port") + 1] == "8000"
     assert api[api.index("--env-file") + 1] == ".env"
     assert vite == ["npm", "--prefix", "frontend", "run", "dev"]
+
+
+class FakeProc:
+    def __init__(self, pid: int = 4242, running: bool = True) -> None:
+        self.pid = pid
+        self.running = running
+        self.terminated = False
+
+    def poll(self):
+        return None if self.running else 0
+
+    def terminate(self):
+        self.terminated = True
+
+
+def test_windows_children_get_their_own_process_group():
+    assert dev.popen_kwargs(windows=True) == {"creationflags": 0x00000200}  # CREATE_NEW_PROCESS_GROUP
+
+
+def test_posix_children_need_no_special_flags():
+    assert dev.popen_kwargs(windows=False) == {}
+
+
+def test_windows_stop_kills_the_whole_tree_with_taskkill():
+    calls = []
+    proc = FakeProc(pid=4242)
+    dev.stop(proc, windows=True, run=lambda cmd, **kw: calls.append(cmd))
+    # npm is npm.CMD -> cmd.exe -> node: terminating cmd.exe alone would leave Vite on :5173.
+    assert calls == [["taskkill", "/T", "/F", "/PID", "4242"]]
+    assert not proc.terminated
+
+
+def test_posix_stop_terminates_the_child():
+    calls = []
+    proc = FakeProc()
+    dev.stop(proc, windows=False, run=lambda cmd, **kw: calls.append(cmd))
+    assert proc.terminated and calls == []
+
+
+def test_stop_skips_a_child_that_already_exited():
+    calls = []
+    proc = FakeProc(running=False)
+    dev.stop(proc, windows=True, run=lambda cmd, **kw: calls.append(cmd))
+    assert calls == [] and not proc.terminated
