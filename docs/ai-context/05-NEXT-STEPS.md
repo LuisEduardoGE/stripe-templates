@@ -6,14 +6,13 @@ To be confirmed with the user.
 
 ## Backlog
 
-- NS-006 — Ship `connect-in-app-onboarding`: push `feat/connect-in-app-onboarding`, CI green
-  (Python + Node jobs), merge to `main`.
+- NS-006 — Ship `connect-in-app-onboarding`: push the final-review fixes, CI green again (Python +
+  Node jobs), re-run `make e2e`, merge to `main`.
 - NS-007 — Click through the in-app template's browser flows by hand: Card Element debit card
   (needs a debit test card number that works on a BE account in EUR) and the Payment Element billing
   card; both are mocked in Vitest and driven by API only in `make e2e`.
-- NS-008 — In-app polish found while documenting: the spec's "Check again" button after polling ends
-  is not implemented (`useMe.ts` just stops); a `later` documents step in the checklist has no action
-  (the upload lives under Settings → Documents).
+- NS-008 — In-app polish found while documenting: a `later` documents step in the checklist has no
+  action (the upload lives under Settings → Documents).
 - NS-002 — Connect follow-ups: company sellers (41 requirements incl. owners/directors/representative),
   v2 thin-event webhooks for requirements and capability changes, account tokens variant (French
   platforms), countries other than Belgium for the in-app template.

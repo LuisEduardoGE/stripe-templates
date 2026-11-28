@@ -17,7 +17,8 @@ Part of [stripe-templates](../../README.md). The server-rendered predecessor is
   extra info, each *done*, *to do*, *being reviewed*, *later* or *problem*, with Stripe's rejection
   reason next to the step. Only `currently_due`/`past_due` entries block; `eventually_due` is "later";
   `awaiting_action_from: stripe` is "being reviewed". While Payouts is open the app polls `/api/me`
-  every 3 s (tab visible, at most 60 s) until the seller is ready or a step needs them.
+  every 3 s (tab visible, at most 60 s) until the seller is ready or a step needs them, then offers
+  a "Check again" button.
 - **A field registry instead of hard-coded forms.** `app/registry.py` maps each Stripe requirement
   field to a label, an input kind (text, date, country, phone, Belgian national register number...),
   validation and the Accounts v2 update path. The API returns the fields Stripe wants and the front end
@@ -41,8 +42,8 @@ Part of [stripe-templates](../../README.md). The server-rendered predecessor is
   memory, idempotency keys on payments and payouts, a 502 when Stripe is down and a logged 500
   (class, code, request id only) when the platform's setup is wrong. SQLite holds only id, email, shop
   name and Stripe account id. Test-only endpoints answer 404 unless the key is `sk_test_`.
-- **Three kinds of tests**: 118 pytest tests against an in-memory fake returning real `StripeObject`s,
-  122 Vitest tests with Stripe.js mocked, and `make e2e` against your own Stripe sandbox.
+- **Three kinds of tests**: 127 pytest tests against an in-memory fake returning real `StripeObject`s,
+  134 Vitest tests with Stripe.js mocked, and `make e2e` against your own Stripe sandbox.
 
 ## Tech Stack
 
@@ -135,6 +136,7 @@ All `/api` routes except sign-up answer `401` without a session.
 
 | Method | Path | Description |
 |---|---|---|
+| `GET` | `/health` | `{"status": "ok"}` for uptime checks |
 | `POST` | `/api/sellers` | `{email, display_name}`: creates the v2 account (recipient + customer), starts the session |
 | `GET` | `/api/me` | Seller, checklist steps, fields to fill, `ready`, `transfers`, `test_mode`, publishable key |
 | `POST` | `/api/onboarding/terms` · `/fields` · `/bank` | `{accept: true}` · `{field: value}` (registry fields) · `{iban, holder}` |
@@ -151,7 +153,7 @@ All `/api` routes except sign-up answer `401` without a session.
 ## Testing
 
 ```bash
-make test    # 118 pytest + 122 Vitest tests, no keys or network needed
+make test    # 127 pytest + 134 Vitest tests, no keys or network needed
 make lint    # ruff, ESLint, tsc
 make build
 make e2e     # full flow against your sandbox; refuses live keys; closes the accounts it creates
@@ -217,7 +219,8 @@ All measured against a real sandbox while building this template:
 - **One account, two roles.** Adding the `customer` configuration at creation lets the platform bill
   the seller's own account: SetupIntents and PaymentIntents take `customer_account` (no separate
   `cus_` object), saved cards are listed with `payment_methods.list(customer_account=...)`, and the
-  default card lives at `configuration.customer.billing.default_payment_method`. Closing the account
+  default card lives at `configuration.customer.billing.default_payment_method` (the first saved card
+  becomes the default when there is none). Closing the account
   names both configurations: `applied_configurations: ["customer", "recipient"]`.
 - **No account links means owning every requirement.** Without the hosted fallback, every field
   Stripe can ask for needs a registry entry. Unknown ones are surfaced, logged and routed to support

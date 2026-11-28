@@ -1,7 +1,7 @@
 [project]
 name = "connect-in-app-onboarding"
 version = "1.0.0"
-description = "TODO: one line on what this template shows"
+description = "Stripe Connect platform with in-app seller onboarding, payouts and billing (Accounts v2, FastAPI + React)"
 requires-python = ">=3.12"
 license = "MIT"
 

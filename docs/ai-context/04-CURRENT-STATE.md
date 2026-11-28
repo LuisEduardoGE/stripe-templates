@@ -26,8 +26,8 @@ Keep under ~200 lines.
 
 ## In progress / merged but not deployed
 
-- `feat/connect-in-app-onboarding`: committed locally; push, CI run and merge to `main` pending
-  (CI on this branch unverified at the time of writing).
+- `feat/connect-in-app-onboarding`: branch pushed, CI green on head 49c53d6 (run 46197423770);
+  final-review fixes committed locally on top (not pushed); merge to `main` pending.
 
 ## Production
 
@@ -41,6 +41,6 @@ W-Tech IT Solutions account with Connect configured (test mode only).
 | checkout-one-time-payment | `make -C templates/checkout-one-time-payment test lint` | 29 pass | 2026-11-27 |
 | connect-api-onboarding | `make -C templates/connect-api-onboarding test lint` | 112 pass | 2026-11-27 |
 | connect-api-onboarding sandbox | `make -C templates/connect-api-onboarding e2e` | E2E OK | 2026-11-27 |
-| connect-in-app-onboarding | `make -C templates/connect-in-app-onboarding lint test build` | 118 pytest + 122 Vitest pass, build OK | 2026-11-28 |
+| connect-in-app-onboarding | `make -C templates/connect-in-app-onboarding lint test build` | 127 pytest + 134 Vitest pass, build OK | 2026-11-29 |
 | connect-in-app-onboarding sandbox | `make -C templates/connect-in-app-onboarding e2e` | E2E OK | 2026-11-28 |
 | scaffold | `make -C scaffold test lint` | 2 pass | 2026-11-27 |
