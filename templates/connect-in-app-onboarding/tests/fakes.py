@@ -28,6 +28,8 @@ class FakeStripe:
         self.transfers_status_for: dict[str, str] = {}  # per-account override
         self.balance = {"available": [{"amount": 0, "currency": "eur"}], "pending": [{"amount": 0, "currency": "eur"}]}
         self.transfers: list[dict[str, Any]] = []
+        self.external_accounts: list[dict[str, Any]] = []  # banks and cards, as v1 returns them
+        self.payouts: list[dict[str, Any]] = []
         self.payment_status = "succeeded"
         self._n = 0
 
@@ -36,6 +38,8 @@ class FakeStripe:
                 params = dict(params or {})
                 if args:
                     params["_id"] = args[0]
+                if len(args) > 1:
+                    params["_sub_id"] = args[1]
                 self.calls.append((path, params, dict(options or {})))
                 for key in (
                     path,
@@ -57,10 +61,14 @@ class FakeStripe:
         self.v1 = SimpleNamespace(
             accounts=SimpleNamespace(
                 external_accounts=SimpleNamespace(
-                    create=endpoint(
-                        "v1.external_accounts.create",
-                        lambda p: obj({"id": "ba_1", "last4": p["external_account"]["account_number"][-4:]}),
-                    )
+                    create=endpoint("v1.external_accounts.create", self._external_account),
+                    list=endpoint(
+                        "v1.external_accounts.list", lambda p: obj({"object": "list", "data": self.external_accounts})
+                    ),
+                    update=endpoint("v1.external_accounts.update", lambda p: obj({"id": p["_sub_id"]})),
+                    delete=endpoint(
+                        "v1.external_accounts.delete", lambda p: obj({"id": p["_sub_id"], "deleted": True})
+                    ),
                 )
             ),
             files=SimpleNamespace(create=endpoint("v1.files.create", lambda p: obj({"id": self._next("file")}))),
@@ -68,11 +76,30 @@ class FakeStripe:
             transfers=SimpleNamespace(
                 list=endpoint("v1.transfers.list", lambda p: obj({"object": "list", "data": self.transfers}))
             ),
+            payouts=SimpleNamespace(
+                create=endpoint(
+                    "v1.payouts.create",
+                    lambda p: obj(
+                        {
+                            "id": "po_1",
+                            "amount": p["amount"],
+                            "status": "paid",
+                            "arrival_date": 1796000000,
+                            "method": p.get("method", "standard"),
+                        }
+                    ),
+                ),
+                list=endpoint("v1.payouts.list", lambda p: obj({"object": "list", "data": self.payouts})),
+            ),
             payment_intents=SimpleNamespace(
                 create=endpoint(
                     "v1.payment_intents.create",
                     lambda p: obj(
-                        {"id": "pi_1", "client_secret": "pi_1_secret_x", "status": "requires_payment_method"}
+                        {
+                            "id": "pi_1",
+                            "client_secret": "pi_1_secret_x",
+                            "status": "succeeded" if p.get("confirm") else "requires_payment_method",
+                        }
                     ),
                 ),
                 retrieve=endpoint(
@@ -80,6 +107,22 @@ class FakeStripe:
                 ),
             ),
         )
+
+    def _external_account(self, params: dict[str, Any]) -> stripe.StripeObject:
+        ext = params["external_account"]
+        if isinstance(ext, str):  # a card token
+            return obj(
+                {
+                    "id": "card_1",
+                    "object": "card",
+                    "brand": "Visa",
+                    "last4": "5556",
+                    "funding": "debit",
+                    "available_payout_methods": ["instant"],
+                    "default_for_currency": False,
+                }
+            )
+        return obj({"id": "ba_1", "object": "bank_account", "last4": ext["account_number"][-4:]})
 
     def _next(self, prefix: str) -> str:
         self._n += 1

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import logging
+import re
+import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Annotated, Any
@@ -17,7 +19,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from app.config import Settings
 from app.registry import DOCUMENTS, FieldSpec, Plan, build_update, field_for_param, plan
 from app.store import Seller, SellerStore
-from app.stripe_service import ConnectService, build_client
+from app.stripe_service import ConnectService, PayoutRuleError, build_client
 from app.validation import normalize_iban
 
 log = logging.getLogger("connect_platform")
@@ -109,6 +111,14 @@ async def json_object(request: Request) -> dict[str, Any] | None:
     return body if isinstance(body, dict) else None
 
 
+CARD_TOKEN = re.compile(r"^tok_[A-Za-z0-9_]+$")
+
+
+def idempotency_key(purpose: str, seller: Seller, request: Request) -> str:
+    header = request.headers.get("idempotency-key")
+    return f"{purpose}:{seller.id}:{header}"[:255] if header else uuid.uuid4().hex
+
+
 def create_app(settings: Settings | None = None, stripe_client: Any = None) -> FastAPI:
     settings = settings or Settings.from_env()
     connect = ConnectService(
@@ -139,6 +149,10 @@ def create_app(settings: Settings | None = None, stripe_client: Any = None) -> F
 
     @app.exception_handler(StripeProblem)
     async def stripe_problem(_: Request, exc: StripeProblem) -> Response:
+        return error_response(exc.message, exc.status_code, exc.field)
+
+    @app.exception_handler(PayoutRuleError)
+    async def payout_rule(_: Request, exc: PayoutRuleError) -> Response:
         return error_response(exc.message, exc.status_code, exc.field)
 
     @app.exception_handler(NotSignedIn)
@@ -259,5 +273,52 @@ def create_app(settings: Settings | None = None, stripe_client: Any = None) -> F
             return error_response("Add a photo of the back of your document", 400, "back")
         call_stripe(lambda: connect.upload_document(seller.stripe_account_id, key, front, back))
         return Response(status_code=204)
+
+    @app.get("/api/payouts")
+    def payouts(seller: Annotated[Seller, Depends(require_seller)]) -> Response:
+        status = call_stripe(lambda: connect.status(seller.stripe_account_id))
+        if status.transfers != "active":
+            return error_response("Payouts start once Stripe has verified you.", 409)
+        return JSONResponse(call_stripe(lambda: connect.payouts_overview(seller.stripe_account_id)))
+
+    @app.post("/api/payout-methods/card")
+    async def add_card(request: Request, seller: Annotated[Seller, Depends(require_seller)]) -> Response:
+        body = await json_object(request)
+        token = body.get("token") if body else None
+        if not isinstance(token, str) or not CARD_TOKEN.match(token):
+            return error_response("Send the card token from Stripe.js", 400, "token")
+        method = call_stripe(lambda: connect.add_payout_card(seller.stripe_account_id, token))
+        return JSONResponse(method, status_code=201)
+
+    @app.post("/api/payout-methods/{method_id}/default")
+    def set_default(method_id: str, seller: Annotated[Seller, Depends(require_seller)]) -> Response:
+        call_stripe(lambda: connect.set_default_payout_method(seller.stripe_account_id, method_id))
+        return Response(status_code=204)
+
+    @app.delete("/api/payout-methods/{method_id}")
+    def remove_method(method_id: str, seller: Annotated[Seller, Depends(require_seller)]) -> Response:
+        call_stripe(lambda: connect.remove_payout_method(seller.stripe_account_id, method_id))
+        return Response(status_code=204)
+
+    @app.post("/api/payouts/instant")
+    async def instant_payout(request: Request, seller: Annotated[Seller, Depends(require_seller)]) -> Response:
+        body = await json_object(request)
+        if body is None:
+            return error_response("Send a JSON object with destination and amount", 400)
+        amount = body.get("amount")
+        if not isinstance(amount, int) or isinstance(amount, bool) or amount <= 0:
+            return error_response("Enter an amount in cents greater than zero", 400, "amount")
+        destination = str(body.get("destination") or "")
+        key = idempotency_key("payout", seller, request)
+        result = call_stripe(lambda: connect.instant_payout(seller.stripe_account_id, destination, amount, key))
+        return JSONResponse(result, status_code=201)
+
+    @app.post("/api/test-payment")
+    def test_payment(request: Request, seller: Annotated[Seller, Depends(require_seller)]) -> Response:
+        if not settings.test_mode:
+            return error_response("Not found", 404)
+        key = idempotency_key("test-payment", seller, request)
+        result = call_stripe(lambda: connect.create_test_payment(seller.stripe_account_id, key))
+        return JSONResponse(result, status_code=201)
 
     return app

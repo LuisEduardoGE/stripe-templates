@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from dataclasses import replace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -41,3 +42,12 @@ def seller(client: TestClient) -> TestClient:
     r = client.post("/api/sellers", json={"email": "seller@example.com", "display_name": "Jenny's mugs"})
     assert r.status_code == 201
     return client
+
+
+@pytest.fixture
+def live_seller(settings: Settings, fake: FakeStripe) -> Iterator[TestClient]:
+    """A signed-in seller on a platform running with a live secret key."""
+    live = replace(settings, stripe_secret_key="sk_live_x")
+    with TestClient(create_app(live, stripe_client=fake), base_url="https://testserver") as c:
+        assert c.post("/api/sellers", json={"email": "s@example.com", "display_name": "Shop"}).status_code == 201
+        yield c

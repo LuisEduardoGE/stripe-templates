@@ -14,10 +14,37 @@ from typing import Any
 import stripe
 
 from app.registry import DOCUMENTS, Requirement
-from app.validation import iban_country
+from app.validation import iban_country, platform_fee_cents
 
 CURRENCY = "eur"
 COUNTRY = "be"
+TEST_PAYMENT_CENTS = 2500
+
+
+class PayoutRuleError(Exception):
+    """A payout request the platform refuses before calling Stripe (unknown method, bad destination...)."""
+
+    def __init__(self, message: str, status_code: int, field: str | None = None) -> None:
+        super().__init__(message)
+        self.message = message
+        self.status_code = status_code
+        self.field = field
+
+
+def _eur(entries: list[dict[str, Any]] | None) -> int:
+    return sum(e["amount"] for e in entries or [] if e.get("currency") == CURRENCY)
+
+
+def _method(ext: dict[str, Any]) -> dict[str, Any]:
+    is_card = ext.get("object") == "card"
+    return {
+        "id": ext["id"],
+        "kind": "card" if is_card else "bank",
+        "last4": ext.get("last4", ""),
+        "brand": ext.get("brand") if is_card else None,
+        "default": bool(ext.get("default_for_currency")),
+        "instant": "instant" in (ext.get("available_payout_methods") or []),
+    }
 
 
 def build_client(secret_key: str, ca_bundle: str | None = None) -> stripe.StripeClient:
@@ -129,3 +156,89 @@ class ConnectService:
         caps = ((acct.get("configuration") or {}).get("recipient") or {}).get("capabilities") or {}
         transfers = ((caps.get("stripe_balance") or {}).get("stripe_transfers") or {}).get("status", "unsupported")
         return AccountStatus(reqs, transfers)
+
+    # --- payouts ---------------------------------------------------------------------------------
+
+    def _methods(self, account_id: str) -> list[dict[str, Any]]:
+        listing = self.client.v1.accounts.external_accounts.list(account_id, params={"limit": 20}).to_dict()
+        return [_method(e) for e in listing.get("data", [])]
+
+    def _find_method(self, account_id: str, method_id: str) -> dict[str, Any]:
+        for m in self._methods(account_id):
+            if m["id"] == method_id:
+                return m
+        raise PayoutRuleError("No such payout method", 404)
+
+    def payouts_overview(self, account_id: str) -> dict[str, Any]:
+        opts = {"stripe_account": account_id}
+        bal = self.client.v1.balance.retrieve(options=opts).to_dict()
+        transfers = self.client.v1.transfers.list(params={"destination": account_id, "limit": 5}).to_dict()["data"]
+        payouts = self.client.v1.payouts.list(params={"limit": 10}, options=opts).to_dict()["data"]
+        methods = self._methods(account_id)
+        last4 = {m["id"]: m["last4"] for m in methods}
+        return {
+            "available": _eur(bal.get("available")),
+            "pending": _eur(bal.get("pending")),
+            "instant_available": _eur(bal.get("instant_available")),
+            "transfers": [{"id": t["id"], "amount": t["amount"], "created": t["created"]} for t in transfers],
+            "payouts": [
+                {
+                    "id": p["id"],
+                    "amount": p["amount"],
+                    "status": p["status"],
+                    "arrival_date": p.get("arrival_date"),
+                    "method": p.get("method"),
+                    "destination_last4": last4.get(p.get("destination") or ""),
+                }
+                for p in payouts
+            ],
+            "methods": methods,
+        }
+
+    def add_payout_card(self, account_id: str, token: str) -> dict[str, Any]:
+        """Attach a debit card (from a Stripe.js token) as a payout method. Never the default."""
+        card = self.client.v1.accounts.external_accounts.create(account_id, params={"external_account": token})
+        return _method(card.to_dict())
+
+    def set_default_payout_method(self, account_id: str, method_id: str) -> None:
+        self._find_method(account_id, method_id)
+        self.client.v1.accounts.external_accounts.update(account_id, method_id, params={"default_for_currency": True})
+
+    def remove_payout_method(self, account_id: str, method_id: str) -> None:
+        if self._find_method(account_id, method_id)["default"]:
+            raise PayoutRuleError("Choose another default payout method first.", 409)
+        self.client.v1.accounts.external_accounts.delete(account_id, method_id)
+
+    def instant_payout(
+        self, account_id: str, destination: str, amount_cents: int, idempotency_key: str
+    ) -> dict[str, Any]:
+        method = next((m for m in self._methods(account_id) if m["id"] == destination), None)
+        if method is None or method["kind"] != "card" or not method["instant"]:
+            raise PayoutRuleError("Choose a debit card that supports instant payouts", 400, "destination")
+        payout = self.client.v1.payouts.create(
+            params={"amount": amount_cents, "currency": CURRENCY, "method": "instant", "destination": destination},
+            options={"stripe_account": account_id, "idempotency_key": idempotency_key},
+        ).to_dict()
+        return {
+            "id": payout["id"],
+            "amount": payout["amount"],
+            "status": payout["status"],
+            "arrival_date": payout.get("arrival_date"),
+        }
+
+    def create_test_payment(self, account_id: str, idempotency_key: str) -> dict[str, Any]:
+        """Test mode only: charge Stripe's test Visa so the seller has money to pay out."""
+        fee = platform_fee_cents(TEST_PAYMENT_CENTS, self.fee_percent)
+        intent = self.client.v1.payment_intents.create(
+            params={
+                "amount": TEST_PAYMENT_CENTS,
+                "currency": CURRENCY,
+                "payment_method": "pm_card_visa",
+                "confirm": True,
+                "automatic_payment_methods": {"enabled": True, "allow_redirects": "never"},
+                "application_fee_amount": fee,
+                "transfer_data": {"destination": account_id},
+            },
+            options={"idempotency_key": idempotency_key},
+        )
+        return {"payment_intent": intent.id, "amount": TEST_PAYMENT_CENTS, "fee": fee, "net": TEST_PAYMENT_CENTS - fee}
