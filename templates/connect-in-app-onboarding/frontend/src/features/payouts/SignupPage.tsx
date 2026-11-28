@@ -1,6 +1,6 @@
 import { AlertCircle } from "lucide-react";
 import { useId, useState, type FormEvent } from "react";
-import { useNavigate } from "react-router-dom";
+import { usePayoutsNavigate } from "./navigation";
 import { Alert, AlertDescription } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "../../components/ui/card";
@@ -16,7 +16,7 @@ interface SignupPageProps {
 
 /** Creates the seller (and their Stripe account) and signs them in. */
 export function SignupPage({ api, next = "/payouts" }: SignupPageProps) {
-  const navigate = useNavigate();
+  const navigate = usePayoutsNavigate();
   const id = useId();
   const [email, setEmail] = useState("");
   const [displayName, setDisplayName] = useState("");

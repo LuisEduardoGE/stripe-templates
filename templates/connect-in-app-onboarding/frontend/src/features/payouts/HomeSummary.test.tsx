@@ -1,9 +1,18 @@
 import { render, screen } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 import type { Api } from "./api";
 import { HomeSummary } from "./HomeSummary";
+import { PayoutsNavigationProvider } from "./navigation";
 import type { Me, PayoutsOverview } from "./types";
+
+function TestLink({ to, className, children }: { to: string; className?: string; children: ReactNode }) {
+  return (
+    <a href={to} className={className}>
+      {children}
+    </a>
+  );
+}
 
 const baseMe: Me = {
   seller: { id: 1, email: "jenny@example.com", display_name: "Jenny's mugs" },
@@ -34,9 +43,9 @@ const overview: PayoutsOverview = {
 function renderHome(me: Me) {
   const api = { me: vi.fn().mockResolvedValue(me), payouts: vi.fn().mockResolvedValue(overview) } as unknown as Api;
   render(
-    <MemoryRouter>
+    <PayoutsNavigationProvider navigate={vi.fn()} LinkComponent={TestLink}>
       <HomeSummary api={api} />
-    </MemoryRouter>,
+    </PayoutsNavigationProvider>,
   );
   return api;
 }

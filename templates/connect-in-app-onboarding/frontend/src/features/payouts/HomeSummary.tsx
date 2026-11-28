@@ -1,6 +1,6 @@
 import { AlertCircle, ArrowRight, CircleCheck, Clock } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { PayoutsLink } from "./navigation";
 import { Alert, AlertDescription } from "../../components/ui/alert";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
@@ -89,17 +89,17 @@ export function HomeSummary({ api }: HomeSummaryProps) {
       <CardFooter>
         {me.ready ? (
           <Button asChild variant="outline">
-            <Link to="/payouts">View payouts</Link>
+            <PayoutsLink to="/payouts">View payouts</PayoutsLink>
           </Button>
         ) : next ? (
           <Button asChild>
-            <Link to={`/payouts/step/${next.id}`}>
+            <PayoutsLink to={`/payouts/step/${next.id}`}>
               Continue: {STEP_TITLES[next.id]} <ArrowRight aria-hidden />
-            </Link>
+            </PayoutsLink>
           </Button>
         ) : (
           <Button asChild variant="outline">
-            <Link to="/payouts">See setup status</Link>
+            <PayoutsLink to="/payouts">See setup status</PayoutsLink>
           </Button>
         )}
       </CardFooter>

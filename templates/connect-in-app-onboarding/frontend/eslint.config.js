@@ -11,4 +11,21 @@ export default defineConfig([
     extends: [js.configs.recommended, tseslint.configs.recommended, reactHooks.configs.flat.recommended],
     languageOptions: { ecmaVersion: 2022, globals: globals.browser },
   },
+  {
+    // The feature folder must lift into any React app (Next.js included): no router imports.
+    files: ["src/features/**/*.{ts,tsx}"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["react-router", "react-router-dom", "react-router/*", "react-router-dom/*"],
+              message: "Use PayoutsLink / usePayoutsNavigate from ./navigation; the host app injects its router.",
+            },
+          ],
+        },
+      ],
+    },
+  },
 ]);
