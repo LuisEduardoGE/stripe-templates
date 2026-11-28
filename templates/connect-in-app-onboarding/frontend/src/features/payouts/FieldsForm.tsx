@@ -17,20 +17,37 @@ interface FieldsFormProps {
   onSubmitted: () => void;
   title?: string;
   description?: string;
+  /** Current values, for editing (Settings → Profile). Then only the fields that changed are sent. */
+  initialValues?: Record<string, string>;
+  submitLabel?: string;
+  /** Shows a Cancel button. */
+  onCancel?: () => void;
 }
 
-/** One input per field, chosen by the field's `kind`. Submits `{field: value}` for every field shown. */
+/**
+ * One input per field, chosen by the field's `kind`. Submits `{field: value}` for every field shown, or,
+ * with `initialValues`, for every field whose value changed (nothing changed: no request at all).
+ */
 export function FieldsForm({
   fields,
   api,
   onSubmitted,
   title = "Your details",
   description = "Stripe needs these to verify who gets paid.",
+  initialValues,
+  submitLabel = "Save and continue",
+  onCancel,
 }: FieldsFormProps) {
   const id = useId();
-  const [values, setValues] = useState<Record<string, string>>({});
+  const [values, setValues] = useState<Record<string, string>>(() => ({ ...initialValues }));
   const { busy, error, fieldErrors, run } = useSubmit(
-    () => api.submitFields(Object.fromEntries(fields.map((f) => [f.field, values[f.field] ?? ""]))),
+    async () => {
+      const sent = initialValues
+        ? fields.filter((f) => (values[f.field] ?? "") !== (initialValues[f.field] ?? ""))
+        : fields;
+      if (sent.length === 0) return;
+      await api.submitFields(Object.fromEntries(sent.map((f) => [f.field, values[f.field] ?? ""])));
+    },
     onSubmitted,
     fields.map((f) => f.field),
   );
@@ -62,8 +79,13 @@ export function FieldsForm({
         </CardContent>
         <CardFooter>
           <Button type="submit" disabled={busy}>
-            {busy ? "Saving…" : "Save and continue"}
+            {busy ? "Saving…" : submitLabel}
           </Button>
+          {onCancel && (
+            <Button type="button" variant="ghost" disabled={busy} onClick={onCancel}>
+              Cancel
+            </Button>
+          )}
         </CardFooter>
       </form>
     </Card>
@@ -82,8 +104,11 @@ function FieldInput({ spec, id, value, error, onChange }: FieldInputProps) {
   const { kind, label, options } = spec;
   const invalid = invalidProps(id, error);
 
-  if (kind === "country") return <CountryField id={id} label={label} error={error} onChange={onChange} />;
-  if (kind === "country_multi") return <CountryMultiField id={id} label={label} error={error} onChange={onChange} />;
+  // The country pickers keep their own UI state, seeded once from the starting value.
+  if (kind === "country")
+    return <CountryField id={id} label={label} initial={value} error={error} onChange={onChange} />;
+  if (kind === "country_multi")
+    return <CountryMultiField id={id} label={label} initial={value} error={error} onChange={onChange} />;
 
   let control;
   if (kind === "select") {
@@ -134,20 +159,23 @@ function FieldInput({ spec, id, value, error, onChange }: FieldInputProps) {
 }
 
 const OTHER = "other";
+const isEu = (code: string) => EU_COUNTRIES.some(([c]) => c === code);
 
 function CountryField({
   id,
   label,
+  initial,
   error,
   onChange,
 }: {
   id: string;
   label: string;
+  initial: string;
   error: string | null | undefined;
   onChange: (v: string) => void;
 }) {
-  const [choice, setChoice] = useState("");
-  const [other, setOther] = useState("");
+  const [choice, setChoice] = useState(() => (!initial || isEu(initial) ? initial : OTHER));
+  const [other, setOther] = useState(() => (initial && !isEu(initial) ? initial : ""));
   return (
     <>
       <FieldRow id={id} label={label} error={error}>
@@ -191,16 +219,19 @@ function CountryField({
 function CountryMultiField({
   id,
   label,
+  initial,
   error,
   onChange,
 }: {
   id: string;
   label: string;
+  initial: string;
   error: string | null | undefined;
   onChange: (v: string) => void;
 }) {
-  const [picked, setPicked] = useState<string[]>([]);
-  const [other, setOther] = useState("");
+  const codes = initial ? initial.split(",").filter(Boolean) : [];
+  const [picked, setPicked] = useState<string[]>(() => codes.filter(isEu));
+  const [other, setOther] = useState(() => codes.filter((c) => !isEu(c)).join(", "));
 
   function emit(nextPicked: string[], nextOther: string) {
     const extra = nextOther

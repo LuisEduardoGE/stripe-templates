@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { vi } from "vitest";
 import { PayoutsNavigationProvider, type PayoutsLinkProps } from "./navigation";
-import type { FieldSpec, Me, StepState, StepStatus } from "./types";
+import type { FieldSpec, Me, PayoutMethod, PayoutsOverview, StepState, StepStatus } from "./types";
 
 export function TestLink({ to, children, ...rest }: PayoutsLinkProps) {
   return (
@@ -35,6 +35,41 @@ export function steps(states: Partial<Record<StepState["id"], StepStatus>>): Ste
   return (["terms", "details", "bank", "documents", "extra"] as const).flatMap((id) =>
     states[id] ? [{ id, state: states[id], errors: [] }] : [],
   );
+}
+
+export const iban: PayoutMethod = {
+  id: "ba_1",
+  kind: "bank",
+  last4: "3000",
+  brand: null,
+  default: true,
+  instant: false,
+};
+
+export const debitCard: PayoutMethod = {
+  id: "card_1",
+  kind: "card",
+  last4: "5556",
+  brand: "Visa",
+  default: false,
+  instant: true,
+};
+
+export function makeOverview(overrides: Partial<PayoutsOverview> = {}): PayoutsOverview {
+  return {
+    available: 2250,
+    pending: 1000,
+    instant_available: 1234,
+    transfers: [],
+    payouts: [],
+    methods: [iban, debitCard],
+    ...overrides,
+  };
+}
+
+export function json(status: number, body?: unknown): Response {
+  if (status === 204) return new Response(null, { status });
+  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 }
 
 export function makeMe(overrides: Partial<Me> = {}): Me {

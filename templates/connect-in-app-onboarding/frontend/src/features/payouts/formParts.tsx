@@ -1,4 +1,4 @@
-import { AlertCircle } from "lucide-react";
+import { AlertCircle, Info } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Alert, AlertDescription } from "../../components/ui/alert";
 import { Label } from "../../components/ui/label";
@@ -39,6 +39,16 @@ export function FormAlert({ message }: { message: string | null }) {
   return (
     <Alert variant="destructive">
       <AlertCircle aria-hidden />
+      <AlertDescription>{message}</AlertDescription>
+    </Alert>
+  );
+}
+
+/** A normal state worth explaining (e.g. waiting for Stripe), announced politely rather than as an error. */
+export function InfoNotice({ message, className }: { message: string; className?: string }) {
+  return (
+    <Alert role="status" className={className}>
+      <Info aria-hidden />
       <AlertDescription>{message}</AlertDescription>
     </Alert>
   );

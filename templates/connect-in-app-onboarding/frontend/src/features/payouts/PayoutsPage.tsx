@@ -5,16 +5,20 @@ import { Badge } from "../../components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "../../components/ui/card";
 import type { Api } from "./api";
 import { Checklist } from "./Checklist";
+import { Earnings } from "./Earnings";
 import { useMe } from "./useMe";
 
 interface PayoutsPageProps {
-  api: Pick<Api, "me">;
+  api: Pick<Api, "me" | "payouts" | "testPayment" | "instantPayout">;
   supportEmail?: string;
-  /** Rendered under the "Ready to get paid" banner: the earnings and payout-method summary. */
+  /** Rendered under the earnings, once ready: room for the host app's own payout content. */
   children?: ReactNode;
 }
 
-/** The checklist until Stripe says the account is ready, then the ready banner. Polls while Stripe reviews. */
+/**
+ * The checklist until Stripe says the account is ready, then the ready banner and the earnings
+ * (balance, transfers, payout history, Pay out now). Polls while Stripe reviews.
+ */
 export function PayoutsPage({ api, supportEmail, children }: PayoutsPageProps) {
   const { me, error } = useMe(api, { poll: true });
 
@@ -42,6 +46,7 @@ export function PayoutsPage({ api, supportEmail, children }: PayoutsPageProps) {
           </Badge>
         </CardContent>
       </Card>
+      <Earnings api={api} testMode={me.test_mode} />
       {children}
     </div>
   );

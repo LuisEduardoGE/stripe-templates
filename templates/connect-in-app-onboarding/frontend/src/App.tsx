@@ -1,10 +1,14 @@
 import { useCallback } from "react";
 import { Link, Outlet, useNavigate, useParams, type RouteObject } from "react-router-dom";
 import {
+  BillingCards,
+  DocumentsPage,
   HomeSummary,
   OnboardingStepPage,
+  PayoutMethods,
   PayoutsPage,
   PayoutsNavigationProvider,
+  ProfilePage,
   SignupPage,
   type Api,
   type PayoutsLinkComponent,
@@ -43,22 +47,10 @@ export function appRoutes(api: Api): RouteObject[] {
             { index: true, element: <HomeSummary api={api} /> },
             { path: "payouts", element: <PayoutsPage api={api} /> },
             { path: "payouts/step/:step", element: <StepRoute api={api} /> },
-            {
-              path: "settings/profile",
-              element: <Placeholder title="Profile" />,
-            },
-            {
-              path: "settings/payout-methods",
-              element: <Placeholder title="Payout methods" />,
-            },
-            {
-              path: "settings/billing",
-              element: <Placeholder title="Billing" />,
-            },
-            {
-              path: "settings/documents",
-              element: <Placeholder title="Documents" />,
-            },
+            { path: "settings/profile", element: <ProfilePage api={api} /> },
+            { path: "settings/payout-methods", element: <PayoutMethods api={api} /> },
+            { path: "settings/billing", element: <BillingCards api={api} /> },
+            { path: "settings/documents", element: <DocumentsPage api={api} /> },
             { path: "*", element: <Placeholder title="Page not found" /> },
           ],
         },

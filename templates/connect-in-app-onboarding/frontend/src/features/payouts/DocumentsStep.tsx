@@ -31,10 +31,20 @@ interface DocumentsStepProps {
   api: Pick<Api, "uploadDocuments">;
   documents: DocumentKey[];
   onSubmitted: () => void;
+  title?: string;
+  description?: string;
 }
 
+const UPLOAD_HINT = "Upload a clear photo in which every corner is visible. PNG or JPEG, up to 10 MB.";
+
 /** One picker per document Stripe asked for; each uploads on its own. */
-export function DocumentsStep({ api, documents, onSubmitted }: DocumentsStepProps) {
+export function DocumentsStep({
+  api,
+  documents,
+  onSubmitted,
+  title = "Documents",
+  description = UPLOAD_HINT,
+}: DocumentsStepProps) {
   const [uploaded, setUploaded] = useState<ReadonlySet<DocumentKey>>(new Set());
 
   function markUploaded(key: DocumentKey) {
@@ -46,10 +56,8 @@ export function DocumentsStep({ api, documents, onSubmitted }: DocumentsStepProp
   return (
     <Card className="max-w-xl">
       <CardHeader>
-        <CardTitle>Documents</CardTitle>
-        <CardDescription>
-          Upload a clear photo in which every corner is visible. PNG or JPEG, up to 10 MB.
-        </CardDescription>
+        <CardTitle>{title}</CardTitle>
+        <CardDescription>{description}</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-6">
         {documents.map((key) => (

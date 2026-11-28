@@ -100,6 +100,8 @@ export interface InstantPayout {
   amount: number;
   status: string;
   arrival_date: number | null;
+  /** Stripe's instant-payout fee in cents, when the response carries one. */
+  fee?: number | null;
 }
 
 export interface TestPayment {

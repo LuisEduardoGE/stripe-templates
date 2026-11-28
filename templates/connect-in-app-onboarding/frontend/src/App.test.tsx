@@ -4,6 +4,9 @@ import { describe, expect, it, vi } from "vitest";
 import { appRoutes } from "./App";
 import { createApi } from "./features/payouts";
 
+vi.mock("@stripe/react-stripe-js", async () => (await import("./features/payouts/stripeTestUtils")).reactStripeMock);
+vi.mock("@stripe/stripe-js", async () => (await import("./features/payouts/stripeTestUtils")).stripeJsMock);
+
 function json(status: number, body: unknown) {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 }
@@ -35,6 +38,7 @@ describe("appRoutes", () => {
 
     expect(await screen.findByRole("heading", { name: title })).toBeInTheDocument();
     expect(screen.getByTestId("sidebar")).toBeInTheDocument();
+    expect(screen.queryByText("This screen is coming next.")).not.toBeInTheDocument();
   });
 
   it.each([

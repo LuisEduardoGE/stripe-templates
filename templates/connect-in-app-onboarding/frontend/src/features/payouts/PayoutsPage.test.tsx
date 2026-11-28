@@ -1,13 +1,123 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { OnboardingStepPage } from "./OnboardingStepPage";
 import { PayoutsPage } from "./PayoutsPage";
-import { field, makeMe, Providers, steps } from "./testUtils";
+import { field, makeMe, makeOverview, Providers, steps } from "./testUtils";
+
+function money(overrides: Record<string, unknown> = {}) {
+  return {
+    payouts: vi.fn().mockResolvedValue(makeOverview()),
+    testPayment: vi.fn(),
+    instantPayout: vi.fn(),
+    ...overrides,
+  };
+}
+
+const readyMe = (extra: Parameters<typeof makeMe>[0] = {}) =>
+  makeMe({ ready: true, transfers: "active", steps: steps({ terms: "done" }), ...extra });
+
+describe("PayoutsPage earnings", () => {
+  it("shows available, pending and instant-available amounts in EUR, transfers and payout history", async () => {
+    const overview = makeOverview({
+      transfers: [{ id: "tr_1", amount: 2250, created: 1764288000 }],
+      payouts: [
+        {
+          id: "po_1",
+          amount: 5000,
+          status: "paid",
+          arrival_date: 1764374400,
+          method: "standard",
+          destination_last4: "3000",
+        },
+      ],
+    });
+    const api = {
+      ...money({ payouts: vi.fn().mockResolvedValue(overview) }),
+      me: vi.fn().mockResolvedValue(readyMe()),
+    };
+    render(
+      <Providers>
+        <PayoutsPage api={api} />
+      </Providers>,
+    );
+    const earnings = await screen.findByRole("region", { name: "Earnings" });
+    expect(within(earnings).getByText("Available").nextElementSibling).toHaveTextContent("€22.50");
+    expect(within(earnings).getByText("Pending").nextElementSibling).toHaveTextContent("€10.00");
+    expect(within(earnings).getByText("Instant available").nextElementSibling).toHaveTextContent("€12.34");
+    const transfers = screen.getByRole("region", { name: "Recent transfers" });
+    expect(transfers).toHaveTextContent("€22.50");
+    expect(transfers).toHaveTextContent("28 Nov 2025");
+    const history = screen.getByRole("region", { name: "Payout history" });
+    expect(history).toHaveTextContent("€50.00");
+    expect(history).toHaveTextContent("paid");
+    expect(history).toHaveTextContent("•••• 3000");
+    expect(history).toHaveTextContent("29 Nov 2025");
+    expect(screen.getByRole("button", { name: "Pay out now" })).toBeInTheDocument();
+  });
+
+  it("sends a test payment in test mode and shows amount, fee and net", async () => {
+    const user = userEvent.setup();
+    const testPayment = vi.fn().mockResolvedValue({ payment_intent: "pi_1", amount: 2500, fee: 250, net: 2250 });
+    const api = { ...money({ testPayment }), me: vi.fn().mockResolvedValue(readyMe()) };
+    render(
+      <Providers>
+        <PayoutsPage api={api} />
+      </Providers>,
+    );
+    await user.click(await screen.findByRole("button", { name: "Send test payment" }));
+    const result = await screen.findByText(/Test payment sent/);
+    expect(result).toHaveTextContent("€25.00");
+    expect(result).toHaveTextContent("platform fee €2.50");
+    expect(result).toHaveTextContent("you receive €22.50");
+    await vi.waitFor(() => expect(api.payouts).toHaveBeenCalledTimes(2));
+  });
+
+  it("disables Send test payment while it runs", async () => {
+    const user = userEvent.setup();
+    const testPayment = vi.fn(() => new Promise(() => {}));
+    const api = { ...money({ testPayment }), me: vi.fn().mockResolvedValue(readyMe()) };
+    render(
+      <Providers>
+        <PayoutsPage api={api} />
+      </Providers>,
+    );
+    await user.click(await screen.findByRole("button", { name: "Send test payment" }));
+    expect(screen.getByRole("button", { name: /sending/i })).toBeDisabled();
+    expect(testPayment).toHaveBeenCalledTimes(1);
+  });
+
+  it("has no test payment button outside test mode", async () => {
+    const api = { ...money(), me: vi.fn().mockResolvedValue(readyMe({ test_mode: false })) };
+    render(
+      <Providers>
+        <PayoutsPage api={api} />
+      </Providers>,
+    );
+    await screen.findByRole("region", { name: "Earnings" });
+    expect(screen.queryByRole("button", { name: "Send test payment" })).not.toBeInTheDocument();
+  });
+
+  it("hides Pay out now without an instant-capable card or instant balance", async () => {
+    const overview = makeOverview({ instant_available: 0 });
+    const api = {
+      ...money({ payouts: vi.fn().mockResolvedValue(overview) }),
+      me: vi.fn().mockResolvedValue(readyMe()),
+    };
+    render(
+      <Providers>
+        <PayoutsPage api={api} />
+      </Providers>,
+    );
+    await screen.findByRole("region", { name: "Earnings" });
+    expect(screen.queryByRole("button", { name: "Pay out now" })).not.toBeInTheDocument();
+  });
+});
 
 describe("PayoutsPage", () => {
   it("shows the checklist until ready", async () => {
     const api = {
+      ...money(),
       me: vi.fn().mockResolvedValue(makeMe({ steps: steps({ terms: "todo" }) })),
     };
     render(
@@ -21,6 +131,7 @@ describe("PayoutsPage", () => {
 
   it("shows the Ready to get paid banner and its slot once ready", async () => {
     const api = {
+      ...money(),
       me: vi.fn().mockResolvedValue(makeMe({ ready: true, steps: steps({ terms: "done" }) })),
     };
     render(
@@ -36,7 +147,7 @@ describe("PayoutsPage", () => {
   });
 
   it("shows a load error", async () => {
-    const api = { me: vi.fn().mockRejectedValue(new Error("offline")) };
+    const api = { ...money(), me: vi.fn().mockRejectedValue(new Error("offline")) };
     render(
       <Providers>
         <PayoutsPage api={api} />
