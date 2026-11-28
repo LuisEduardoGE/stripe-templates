@@ -131,3 +131,17 @@ def test_no_account_links_anywhere(seller, fake):
     body = seller.get("/api/me").json()
     assert body["unknown"] == ["identity.individual.relationship.title", "risk.review"]
     assert fake.count("v2.account_links.create") == 0
+
+
+def test_terms_without_a_client_ip_makes_no_stripe_call(settings, fake):
+    from fastapi.testclient import TestClient
+
+    from app.api import create_app
+
+    app = create_app(settings, stripe_client=fake)
+    with TestClient(app, base_url="https://testserver", client=None) as c:
+        c.post("/api/sellers", json={"email": "s@example.com", "display_name": "Shop"})
+        r = c.post("/api/onboarding/terms", json={"accept": True})
+    assert r.status_code == 500
+    assert "error" in r.json()
+    assert fake.count("v2.accounts.update") == 0

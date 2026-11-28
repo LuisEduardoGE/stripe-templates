@@ -187,7 +187,12 @@ def create_app(settings: Settings | None = None, stripe_client: Any = None) -> F
         body = await json_object(request)
         if body is None or body.get("accept") is not True:
             return error_response("Accept the terms of service to continue", 400)
+        # Behind a reverse proxy run uvicorn with --proxy-headers (and --forwarded-allow-ips set to the
+        # proxy) so this is the seller's real IP, which Stripe requires for the terms attestation.
         ip = request.client.host if request.client else ""
+        if not ip:
+            log.error("Terms not recorded: the client IP is unknown")
+            return error_response("We couldn't determine your network address, so nothing was saved.", 500)
         user_agent = request.headers.get("user-agent", "")
         call_stripe(lambda: connect.accept_terms(seller.stripe_account_id, ip, user_agent, datetime.now(UTC)))
         return Response(status_code=204)
