@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "./api";
@@ -81,5 +81,32 @@ describe("DocumentsStep", () => {
     await user.upload(screen.getByLabelText(/front/i), png());
     await user.click(screen.getByRole("button", { name: /upload/i }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Stripe could not read that photo");
+  });
+
+  it("shows the message when the error is keyed to a field with no input", async () => {
+    const user = userEvent.setup();
+    const uploadDocuments = vi.fn().mockRejectedValue(new ApiError(400, "File too big", { document: "File too big" }));
+    render(<DocumentsStep api={{ uploadDocuments }} documents={["passport"]} onSubmitted={vi.fn()} />);
+    await user.upload(screen.getByLabelText(/front/i), png());
+    await user.click(screen.getByRole("button", { name: /upload/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("File too big");
+  });
+
+  it("returns to the checklist only after every requested document is uploaded", async () => {
+    const user = userEvent.setup();
+    const uploadDocuments = vi.fn().mockResolvedValue(undefined);
+    const onSubmitted = vi.fn();
+    render(<DocumentsStep api={{ uploadDocuments }} documents={["passport", "visa"]} onSubmitted={onSubmitted} />);
+    const passport = within(screen.getByRole("group", { name: /passport/i }));
+    await user.upload(passport.getByLabelText(/front/i), png());
+    await user.click(passport.getByRole("button", { name: /upload/i }));
+    await vi.waitFor(() => expect(uploadDocuments).toHaveBeenCalledTimes(1));
+    expect(await passport.findByText("Uploaded")).toBeInTheDocument();
+    expect(onSubmitted).not.toHaveBeenCalled();
+
+    const visa = within(screen.getByRole("group", { name: /visa/i }));
+    await user.upload(visa.getByLabelText(/front/i), png());
+    await user.click(visa.getByRole("button", { name: /upload/i }));
+    await vi.waitFor(() => expect(onSubmitted).toHaveBeenCalledTimes(1));
   });
 });

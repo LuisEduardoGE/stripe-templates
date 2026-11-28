@@ -35,6 +35,14 @@ interface DocumentsStepProps {
 
 /** One picker per document Stripe asked for; each uploads on its own. */
 export function DocumentsStep({ api, documents, onSubmitted }: DocumentsStepProps) {
+  const [uploaded, setUploaded] = useState<ReadonlySet<DocumentKey>>(new Set());
+
+  function markUploaded(key: DocumentKey) {
+    const next = new Set(uploaded).add(key);
+    setUploaded(next);
+    if (documents.every((d) => next.has(d))) onSubmitted();
+  }
+
   return (
     <Card className="max-w-xl">
       <CardHeader>
@@ -45,7 +53,13 @@ export function DocumentsStep({ api, documents, onSubmitted }: DocumentsStepProp
       </CardHeader>
       <CardContent className="flex flex-col gap-6">
         {documents.map((key) => (
-          <DocumentPicker key={key} api={api} document={key} onSubmitted={onSubmitted} />
+          <DocumentPicker
+            key={key}
+            api={api}
+            document={key}
+            done={uploaded.has(key)}
+            onSubmitted={() => markUploaded(key)}
+          />
         ))}
       </CardContent>
     </Card>
@@ -55,10 +69,12 @@ export function DocumentsStep({ api, documents, onSubmitted }: DocumentsStepProp
 function DocumentPicker({
   api,
   document: key,
+  done,
   onSubmitted,
 }: {
   api: Pick<Api, "uploadDocuments">;
   document: DocumentKey;
+  done: boolean;
   onSubmitted: () => void;
 }) {
   const id = useId();
@@ -68,11 +84,15 @@ function DocumentPicker({
   const [local, setLocal] = useState<Record<string, string>>({});
   const title = DOCUMENT_TITLES[key];
 
-  const { busy, error, fieldErrors, run } = useSubmit(() => {
-    if (!front) throw new Error("Add a photo of the front");
-    const input = { document: key, front, ...(back ? { back } : {}) };
-    return api.uploadDocuments(input);
-  }, onSubmitted);
+  const { busy, error, fieldErrors, run } = useSubmit(
+    () => {
+      if (!front) throw new Error("Add a photo of the front");
+      const input = { document: key, front, ...(back ? { back } : {}) };
+      return api.uploadDocuments(input);
+    },
+    onSubmitted,
+    twoSided ? ["front", "back"] : ["front"],
+  );
 
   function pick(slot: "front" | "back", file: File | undefined) {
     const set = slot === "front" ? setFront : setBack;
@@ -104,6 +124,7 @@ function DocumentPicker({
       <fieldset className="flex flex-col gap-4">
         <legend className="mb-3 text-sm font-medium">{title}</legend>
         <FormAlert message={error} />
+        {done && <p className="text-sm text-emerald-700">Uploaded</p>}
         {slots.map((slot) => {
           const fieldId = `${id}-${slot}`;
           const message = local[slot] ?? fieldErrors[slot];

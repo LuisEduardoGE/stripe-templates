@@ -32,6 +32,7 @@ export function FieldsForm({
   const { busy, error, fieldErrors, run } = useSubmit(
     () => api.submitFields(Object.fromEntries(fields.map((f) => [f.field, values[f.field] ?? ""]))),
     onSubmitted,
+    fields.map((f) => f.field),
   );
 
   function submit(event: FormEvent) {

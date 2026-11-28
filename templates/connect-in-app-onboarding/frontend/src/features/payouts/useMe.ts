@@ -4,20 +4,28 @@ import type { Me } from "./types";
 
 export const POLL_INTERVAL_MS = 3000;
 export const POLL_LIMIT_MS = 60000;
+export const WARM_UP_MS = 15000;
 
-/** Polling only makes sense while Stripe is working: it ends once the seller is ready or has a step to do. */
-function settled(me: Me): boolean {
-  return me.ready || me.steps.some((s) => s.state === "todo");
+/** Polling ends once the seller is ready or a step needs them. Right after a submit Stripe can still list what was just sent, so a todo step only counts after the warm-up. */
+function settled(me: Me, warm: boolean): boolean {
+  return me.ready || (!warm && me.steps.some((s) => s.state === "todo"));
 }
 
 /**
- * Loads `/api/me`. With `poll`, refetches every 3 s while the tab is visible, for at most 60 s, and
- * stops as soon as the account is ready or a step needs the seller.
+ * Loads `/api/me`. With `poll`, refetches every 3 s while the tab is visible, for at most 60 s. Requests
+ * never overlap (the next one is scheduled after the previous settles) and a response older than one
+ * already applied is dropped. Polling stops when the account is ready or a step needs the seller, but
+ * a todo step is ignored for the first 15 s: Stripe's requirements lag a fresh update by about 10 s.
+ *
+ * `api` must be stable across renders (create it once or `useMemo` it): the hook refetches when it changes.
  */
 export function useMe(api: Pick<Api, "me">, { poll }: { poll: boolean }) {
   const [me, setMe] = useState<Me | null>(null);
   const [error, setError] = useState<string | null>(null);
   const live = useRef(true);
+  const latest = useRef<Me | null>(null);
+  const issued = useRef(0);
+  const applied = useRef(0);
 
   useEffect(() => {
     live.current = true;
@@ -27,16 +35,20 @@ export function useMe(api: Pick<Api, "me">, { poll }: { poll: boolean }) {
   }, []);
 
   const refresh = useCallback(async (): Promise<Me | null> => {
+    const id = ++issued.current;
     try {
       const next = await api.me();
-      if (live.current) {
+      if (live.current && id > applied.current) {
+        applied.current = id;
+        latest.current = next;
         setMe(next);
         setError(null);
       }
-      return next;
+      return latest.current;
     } catch (e) {
-      if (live.current) setError(e instanceof Error ? e.message : "Could not load your account");
-      return null;
+      if (live.current && id > applied.current)
+        setError(e instanceof Error ? e.message : "Could not load your account");
+      return latest.current;
     }
   }, [api]);
 
@@ -45,20 +57,29 @@ export function useMe(api: Pick<Api, "me">, { poll }: { poll: boolean }) {
     void Promise.resolve().then(refresh);
   }, [refresh]);
 
-  const polling = poll && !(me && settled(me));
   useEffect(() => {
-    if (!polling) return;
-    let elapsed = 0;
-    const timer = setInterval(() => {
-      elapsed += POLL_INTERVAL_MS;
-      if (elapsed > POLL_LIMIT_MS) {
-        clearInterval(timer);
-        return;
-      }
-      if (document.visibilityState === "visible") void refresh();
-    }, POLL_INTERVAL_MS);
-    return () => clearInterval(timer);
-  }, [polling, refresh]);
+    if (!poll) return;
+    const start = Date.now();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let stopped = false;
+
+    const schedule = () => {
+      timer = setTimeout(async () => {
+        const elapsed = Date.now() - start;
+        if (elapsed > POLL_LIMIT_MS) return;
+        if (document.visibilityState === "visible") await refresh();
+        if (stopped) return;
+        const current = latest.current;
+        if (current && settled(current, Date.now() - start < WARM_UP_MS)) return;
+        schedule();
+      }, POLL_INTERVAL_MS);
+    };
+    schedule();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [poll, refresh]);
 
   return { me, error, refresh };
 }

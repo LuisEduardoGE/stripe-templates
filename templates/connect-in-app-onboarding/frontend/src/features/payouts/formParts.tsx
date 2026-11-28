@@ -5,10 +5,11 @@ import { Label } from "../../components/ui/label";
 import { ApiError } from "./api";
 
 /**
- * Runs a form's submit action. An `ApiError` with `fieldErrors` goes under the matching inputs;
- * any other failure (e.g. Stripe rejecting an IBAN) becomes one form-level message.
+ * Runs a form's submit action. An `ApiError` with `fieldErrors` goes under the matching inputs.
+ * Any other failure (e.g. Stripe rejecting an IBAN), or a field error naming something this form
+ * does not render (`rendered` lists the names it does), becomes one form-level message too.
  */
-export function useSubmit(action: () => Promise<unknown>, onDone: () => void) {
+export function useSubmit(action: () => Promise<unknown>, onDone: () => void, rendered: readonly string[]) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
@@ -21,8 +22,11 @@ export function useSubmit(action: () => Promise<unknown>, onDone: () => void) {
       await action();
       onDone();
     } catch (e) {
-      if (e instanceof ApiError && Object.keys(e.fieldErrors).length > 0) setFieldErrors(e.fieldErrors);
-      else setError(e instanceof Error ? e.message : "Something went wrong. Please try again.");
+      const keys = e instanceof ApiError ? Object.keys(e.fieldErrors) : [];
+      if (e instanceof ApiError && keys.length > 0) setFieldErrors(e.fieldErrors);
+      if (keys.length === 0 || keys.some((k) => !rendered.includes(k))) {
+        setError(e instanceof Error ? e.message : "Something went wrong. Please try again.");
+      }
     } finally {
       setBusy(false);
     }

@@ -122,4 +122,19 @@ describe("FieldsForm", () => {
     render(<FieldsForm fields={fields} api={{ submitFields: vi.fn() }} onSubmitted={vi.fn()} />);
     expect(screen.getByLabelText("Street")).toHaveAccessibleDescription("That address was not found");
   });
+
+  it("shows the message at form level when the error names a field this form does not render", async () => {
+    const user = userEvent.setup();
+    const submitFields = vi
+      .fn()
+      .mockRejectedValue(
+        new ApiError(400, "Stripe rejected the national number", { "identity.individual.id_numbers": "Invalid" }),
+      );
+    render(
+      <FieldsForm fields={[field("a", "text", { label: "Street" })]} api={{ submitFields }} onSubmitted={vi.fn()} />,
+    );
+    await user.type(screen.getByLabelText("Street"), "x");
+    await user.click(screen.getByRole("button", { name: /save and continue/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Stripe rejected the national number");
+  });
 });

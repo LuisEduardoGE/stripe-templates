@@ -61,7 +61,8 @@ type Body = { json: unknown } | { form: FormData } | undefined;
 /**
  * Typed client for the platform API. `baseUrl` is injectable so the feature can live under another
  * app's API prefix; `onUnauthorized` runs once per 401 (session lost), e.g. to route to sign-up.
- * Requests are never retried here.
+ * Requests are never retried here. Create it once (module scope or `useMemo`): hooks such as `useMe`
+ * refetch whenever the `api` object they receive changes.
  */
 export function createApi(baseUrl = "/api", onUnauthorized: () => void): Api {
   const base = baseUrl.replace(/\/+$/, "");

@@ -11,6 +11,10 @@ function setVisibility(state: "visible" | "hidden") {
   document.dispatchEvent(new Event("visibilitychange"));
 }
 
+async function tick(ms: number) {
+  for (let left = ms; left > 0; left -= 3000) await act(() => vi.advanceTimersByTimeAsync(Math.min(3000, left)));
+}
+
 describe("useMe", () => {
   beforeEach(() => {
     vi.useFakeTimers();
@@ -46,6 +50,7 @@ describe("useMe", () => {
     const calls = api.me.mock.calls.length;
     await act(() => vi.advanceTimersByTimeAsync(30000));
     expect(api.me).toHaveBeenCalledTimes(calls);
+    expect(calls).toBeGreaterThanOrEqual(20);
     expect(calls).toBeLessThanOrEqual(22);
   });
 
@@ -54,7 +59,7 @@ describe("useMe", () => {
       me: vi
         .fn()
         .mockResolvedValueOnce(pending())
-        .mockResolvedValue(makeMe({ ready: true })),
+        .mockResolvedValue(makeMe({ ready: true, steps: steps({ terms: "done" }) })),
     };
     renderHook(() => useMe(api, { poll: true }));
     await act(() => vi.advanceTimersByTimeAsync(3000));
@@ -63,7 +68,7 @@ describe("useMe", () => {
     expect(api.me).toHaveBeenCalledTimes(2);
   });
 
-  it("stops when a step becomes todo", async () => {
+  it("stops when a step becomes todo, once the 15 s warm-up is over", async () => {
     const api = {
       me: vi
         .fn()
@@ -71,9 +76,33 @@ describe("useMe", () => {
         .mockResolvedValue(makeMe({ steps: steps({ documents: "todo" }) })),
     };
     renderHook(() => useMe(api, { poll: true }));
+    await tick(16000); // one render per 3 s, so state changes reach the hook as they would in a browser
+    const calls = api.me.mock.calls.length;
+    expect(calls).toBeGreaterThanOrEqual(5); // kept polling through the warm-up despite the todo step
+    await tick(30000);
+    expect(api.me).toHaveBeenCalledTimes(calls);
+  });
+
+  it("never has two requests in flight", async () => {
+    const api = { me: vi.fn().mockReturnValue(new Promise(() => {})) };
+    renderHook(() => useMe(api, { poll: true }));
+    await act(() => vi.advanceTimersByTimeAsync(20000));
+    expect(api.me).toHaveBeenCalledTimes(2); // the first load plus one poll that never settles
+  });
+
+  it("ignores a response older than the one already applied", async () => {
+    let resolveFirst: (m: ReturnType<typeof makeMe>) => void = () => {};
+    const api = {
+      me: vi
+        .fn()
+        .mockReturnValueOnce(new Promise((r) => (resolveFirst = r)))
+        .mockResolvedValue(makeMe({ ready: true, steps: steps({ terms: "done" }) })),
+    };
+    const { result } = renderHook(() => useMe(api, { poll: true }));
     await act(() => vi.advanceTimersByTimeAsync(3000));
-    await act(() => vi.advanceTimersByTimeAsync(9000));
-    expect(api.me).toHaveBeenCalledTimes(2);
+    expect(result.current.me?.ready).toBe(true);
+    await act(async () => resolveFirst(pending()));
+    expect(result.current.me?.ready).toBe(true);
   });
 
   it("pauses while the tab is hidden", async () => {

@@ -15,7 +15,10 @@ export function BankStep({ api, onSubmitted }: BankStepProps) {
   const id = useId();
   const [iban, setIban] = useState("");
   const [holder, setHolder] = useState("");
-  const { busy, error, fieldErrors, run } = useSubmit(() => api.addBank({ iban, holder }), onSubmitted);
+  const { busy, error, fieldErrors, run } = useSubmit(() => api.addBank({ iban, holder }), onSubmitted, [
+    "iban",
+    "holder",
+  ]);
 
   function submit(event: FormEvent) {
     event.preventDefault();

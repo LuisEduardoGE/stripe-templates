@@ -22,7 +22,7 @@ interface TermsStepProps {
 export function TermsStep({ api, onSubmitted }: TermsStepProps) {
   const id = useId();
   const [accepted, setAccepted] = useState(false);
-  const { busy, error, run } = useSubmit(() => api.acceptTerms(), onSubmitted);
+  const { busy, error, run } = useSubmit(() => api.acceptTerms(), onSubmitted, []);
 
   function submit(event: FormEvent) {
     event.preventDefault();

@@ -1,6 +1,7 @@
 // Public surface of the seller feature. The folder only needs React, the ui components, an Api
 // instance and a <PayoutsNavigationProvider> (the host app's router), so it can be lifted into another
 // app or a Next.js "use client" boundary. Nothing here reads window or storage during render.
+// The `api` object from createApi must be stable across renders (create once / useMemo): hooks refetch when it changes.
 export { ApiError, createApi } from "./api";
 export type { Api } from "./api";
 export { formatEur, STEP_TITLES } from "./format";
