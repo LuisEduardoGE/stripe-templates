@@ -6,13 +6,15 @@ plain dicts with ``.to_dict()`` right here, so the rest of the app never touches
 
 from __future__ import annotations
 
+import io
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
 import stripe
 
-from app.registry import Requirement
+from app.registry import DOCUMENTS, Requirement
+from app.validation import iban_country
 
 CURRENCY = "eur"
 COUNTRY = "be"
@@ -71,6 +73,47 @@ class ConnectService:
                 }
             },
         )
+
+    def add_bank_account(self, account_id: str, iban: str, holder: str) -> str:
+        """Attach an IBAN payout destination; returns its last 4 digits."""
+        bank = self.client.v1.accounts.external_accounts.create(
+            account_id,
+            params={
+                "external_account": {
+                    "object": "bank_account",
+                    "country": iban_country(iban),
+                    "currency": CURRENCY,
+                    "account_number": iban,
+                    "account_holder_name": holder,
+                },
+                # Without this, a replacement IBAN is added next to the rejected one and never paid out to.
+                "default_for_currency": True,
+            },
+        )
+        return bank.to_dict().get("last4", "")
+
+    def _upload(self, account_id: str, upload: tuple[str, bytes]) -> str:
+        name, content = upload
+        fh = io.BytesIO(content)
+        fh.name = name
+        created = self.client.v1.files.create(
+            params={"purpose": "identity_document", "file": fh},
+            options={"stripe_account": account_id},
+        )
+        return created.id
+
+    def upload_document(
+        self, account_id: str, key: str, front: tuple[str, bytes], back: tuple[str, bytes] | None
+    ) -> None:
+        """Upload the photo(s) to Stripe's Files API, then attach them under ``key`` on the account."""
+        ids = [self._upload(account_id, front)]
+        if back:
+            ids.append(self._upload(account_id, back))
+        if DOCUMENTS[key] == "front_back":
+            document: dict[str, Any] = {"type": "front_back", "front_back": {"front": ids[0], "back": ids[1]}}
+        else:
+            document = {"type": "files", "files": ids}
+        self.update_fields(account_id, {"identity": {"individual": {"documents": {key: document}}}})
 
     def status(self, account_id: str) -> AccountStatus:
         acct = self.client.v2.core.accounts.retrieve(

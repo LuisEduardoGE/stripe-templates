@@ -11,15 +11,20 @@ from urllib.parse import urlsplit
 import stripe
 from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse, Response
+from starlette.datastructures import UploadFile
 from starlette.middleware.sessions import SessionMiddleware
 
 from app.config import Settings
-from app.registry import FieldSpec, Plan, build_update, field_for_param, plan
+from app.registry import DOCUMENTS, FieldSpec, Plan, build_update, field_for_param, plan
 from app.store import Seller, SellerStore
 from app.stripe_service import ConnectService, build_client
+from app.validation import normalize_iban
 
 log = logging.getLogger("connect_platform")
 PLATFORM_ERROR = "Something is wrong with this platform's payment setup. Nothing was saved; please contact us."
+MAX_UPLOAD_BYTES = 10 * 1024 * 1024  # Stripe's limit for identity documents
+UPLOAD_TYPES = {"image/png", "image/jpeg"}
+UPLOAD_ERROR = "Upload a PNG or JPEG photo of 10 MB or less"
 OUTAGE = "Stripe can't be reached right now. Nothing was saved; please try again in a minute."
 
 
@@ -206,6 +211,53 @@ def create_app(settings: Settings | None = None, stripe_client: Any = None) -> F
         if errors:
             return JSONResponse({"errors": errors}, status_code=400)
         call_stripe(lambda: connect.update_fields(seller.stripe_account_id, params))
+        return Response(status_code=204)
+
+    @app.post("/api/onboarding/bank")
+    async def add_bank(request: Request, seller: Annotated[Seller, Depends(require_seller)]) -> Response:
+        body = await json_object(request)
+        if body is None:
+            return error_response("Send a JSON object with iban and holder", 400)
+        errors: dict[str, str] = {}
+        iban = ""
+        try:
+            iban = normalize_iban(str(body.get("iban") or ""))
+        except ValueError as exc:
+            errors["iban"] = str(exc)
+        holder = str(body.get("holder") or "").strip()
+        if not holder:
+            errors["holder"] = "Enter the name on the bank account"
+        if errors:
+            return JSONResponse({"errors": errors}, status_code=400)
+        last4 = call_stripe(lambda: connect.add_bank_account(seller.stripe_account_id, iban, holder))
+        return JSONResponse({"last4": last4}, status_code=201)
+
+    @app.post("/api/onboarding/documents")
+    async def upload_documents(request: Request, seller: Annotated[Seller, Depends(require_seller)]) -> Response:
+        form = await request.form()
+        key = str(form.get("document") or "")
+        if key not in DOCUMENTS:
+            return error_response("Choose which document you are uploading", 400, "document")
+
+        async def read(name: str) -> tuple[str, bytes] | None:
+            f = form.get(name)
+            if not isinstance(f, UploadFile) or not f.filename:
+                return None
+            if f.content_type not in UPLOAD_TYPES:  # checked before reading a byte
+                raise StripeProblem(UPLOAD_ERROR, 400, name)
+            content = await f.read(MAX_UPLOAD_BYTES + 1)  # never hold more than the limit in memory
+            if not content:
+                return None
+            if len(content) > MAX_UPLOAD_BYTES:
+                raise StripeProblem(UPLOAD_ERROR, 400, name)
+            return (f.filename, content)
+
+        front, back = await read("front"), await read("back")
+        if front is None:
+            return error_response("Add a photo of the front of your document", 400, "front")
+        if back is None and DOCUMENTS[key] == "front_back":
+            return error_response("Add a photo of the back of your document", 400, "back")
+        call_stripe(lambda: connect.upload_document(seller.stripe_account_id, key, front, back))
         return Response(status_code=204)
 
     return app
