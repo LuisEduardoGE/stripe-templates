@@ -31,6 +31,9 @@ class FakeStripe:
         self.external_accounts: list[dict[str, Any]] = []  # banks and cards, as v1 returns them
         self.payouts: list[dict[str, Any]] = []
         self.payment_status = "succeeded"
+        self.cards: list[dict[str, Any]] = []  # billing payment methods (v1 payment_methods.list data)
+        self.default_pm: str | None = None  # configuration.customer.billing.default_payment_method
+        self.profile_data: dict[str, Any] = {}  # extra top-level keys of the account: identity, defaults
         self._n = 0
 
         def endpoint(path: str, result):
@@ -91,6 +94,16 @@ class FakeStripe:
                 ),
                 list=endpoint("v1.payouts.list", lambda p: obj({"object": "list", "data": self.payouts})),
             ),
+            setup_intents=SimpleNamespace(
+                create=endpoint(
+                    "v1.setup_intents.create",
+                    lambda p: obj({"id": "seti_1", "client_secret": "seti_1_secret_x", "status": "requires_action"}),
+                )
+            ),
+            payment_methods=SimpleNamespace(
+                list=endpoint("v1.payment_methods.list", lambda p: obj({"object": "list", "data": self.cards})),
+                detach=endpoint("v1.payment_methods.detach", lambda p: obj({"id": p["_id"]})),
+            ),
             payment_intents=SimpleNamespace(
                 create=endpoint(
                     "v1.payment_intents.create",
@@ -133,7 +146,9 @@ class FakeStripe:
             {
                 "id": params["_id"],
                 "requirements": {"entries": self.requirements},
+                **self.profile_data,
                 "configuration": {
+                    "customer": {"billing": {"default_payment_method": self.default_pm}},
                     "recipient": {
                         "capabilities": {
                             "stripe_balance": {
@@ -142,7 +157,7 @@ class FakeStripe:
                                 }
                             }
                         }
-                    }
+                    },
                 },
             }
         )

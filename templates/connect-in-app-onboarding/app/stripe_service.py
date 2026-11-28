@@ -13,12 +13,13 @@ from typing import Any
 
 import stripe
 
-from app.registry import DOCUMENTS, Requirement
+from app.registry import DOCUMENTS, REGISTRY, Requirement
 from app.validation import iban_country, platform_fee_cents
 
 CURRENCY = "eur"
 COUNTRY = "be"
 TEST_PAYMENT_CENTS = 2500
+TEST_CHARGE_CENTS = 990
 
 
 class PayoutRuleError(Exception):
@@ -242,3 +243,96 @@ class ConnectService:
             options={"idempotency_key": idempotency_key},
         )
         return {"payment_intent": intent.id, "amount": TEST_PAYMENT_CENTS, "fee": fee, "net": TEST_PAYMENT_CENTS - fee}
+
+    # --- billing: cards the seller pays the platform with (the account's customer configuration) ----
+
+    def billing_setup_intent(self, account_id: str) -> str:
+        """A SetupIntent the browser confirms with the Payment Element; card numbers never reach us."""
+        intent = self.client.v1.setup_intents.create(
+            params={
+                "customer_account": account_id,
+                "usage": "off_session",
+                "automatic_payment_methods": {"enabled": True, "allow_redirects": "never"},
+            }
+        )
+        return intent.client_secret
+
+    def _default_billing_card(self, account_id: str) -> str | None:
+        acct = self.client.v2.core.accounts.retrieve(
+            account_id, params={"include": ["configuration.customer"]}
+        ).to_dict()
+        billing = ((acct.get("configuration") or {}).get("customer") or {}).get("billing") or {}
+        return billing.get("default_payment_method")
+
+    def billing_cards(self, account_id: str) -> list[dict[str, Any]]:
+        listing = self.client.v1.payment_methods.list(params={"customer_account": account_id, "type": "card"}).to_dict()
+        default = self._default_billing_card(account_id)
+        return [
+            {
+                "id": pm["id"],
+                "brand": pm["card"]["brand"],
+                "last4": pm["card"]["last4"],
+                "exp_month": pm["card"]["exp_month"],
+                "exp_year": pm["card"]["exp_year"],
+                "default": pm["id"] == default,
+            }
+            for pm in listing.get("data", [])
+        ]
+
+    def _find_card(self, account_id: str, pm_id: str) -> dict[str, Any]:
+        for card in self.billing_cards(account_id):
+            if card["id"] == pm_id:
+                return card
+        raise PayoutRuleError("No such card", 404)
+
+    def set_default_billing_card(self, account_id: str, pm_id: str) -> None:
+        self._find_card(account_id, pm_id)
+        self.update_fields(account_id, {"configuration": {"customer": {"billing": {"default_payment_method": pm_id}}}})
+
+    def remove_billing_card(self, account_id: str, pm_id: str) -> None:
+        if self._find_card(account_id, pm_id)["default"]:
+            raise PayoutRuleError("Choose another default card first.", 409)
+        self.client.v1.payment_methods.detach(pm_id)
+
+    def test_charge(self, account_id: str, idempotency_key: str) -> dict[str, Any]:
+        """Test mode only: charge the default card off-session, as a platform subscription would."""
+        default = next((c for c in self.billing_cards(account_id) if c["default"]), None)
+        if default is None:
+            raise PayoutRuleError("Add a card first.", 409)
+        intent = self.client.v1.payment_intents.create(
+            params={
+                "amount": TEST_CHARGE_CENTS,
+                "currency": CURRENCY,
+                "customer_account": account_id,
+                "payment_method": default["id"],
+                "off_session": True,
+                "confirm": True,
+            },
+            options={"idempotency_key": idempotency_key},
+        )
+        return {"payment_intent": intent.id, "amount": TEST_CHARGE_CENTS, "status": intent.status}
+
+    def profile(self, account_id: str) -> dict[str, str]:
+        """Current values of the registry fields, read from Stripe on demand. Nothing is stored."""
+        acct = self.client.v2.core.accounts.retrieve(account_id, params={"include": ["identity", "defaults"]}).to_dict()
+        values: dict[str, str] = {}
+        for spec in REGISTRY.values():
+            if spec.kind == "id_number":
+                continue  # Stripe never returns the number
+            node: Any = acct
+            for key in spec.param:
+                node = node.get(key) if isinstance(node, dict) else None
+            text = _profile_text(spec.kind, node)
+            if text:
+                values[spec.field] = text
+        return values
+
+
+def _profile_text(kind: str, node: Any) -> str:
+    if node in (None, "", [], {}):
+        return ""
+    if kind == "date" and isinstance(node, dict):
+        return f"{node['year']:04d}-{node['month']:02d}-{node['day']:02d}"
+    if kind == "country_multi" and isinstance(node, list):
+        return ",".join(str(c).upper() for c in node)
+    return str(node)

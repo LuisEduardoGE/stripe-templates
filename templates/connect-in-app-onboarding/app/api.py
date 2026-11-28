@@ -321,4 +321,35 @@ def create_app(settings: Settings | None = None, stripe_client: Any = None) -> F
         result = call_stripe(lambda: connect.create_test_payment(seller.stripe_account_id, key))
         return JSONResponse(result, status_code=201)
 
+    @app.post("/api/billing/setup-intent")
+    def billing_setup_intent(seller: Annotated[Seller, Depends(require_seller)]) -> Response:
+        secret = call_stripe(lambda: connect.billing_setup_intent(seller.stripe_account_id))
+        return JSONResponse({"client_secret": secret}, status_code=201)
+
+    @app.get("/api/billing/cards")
+    def billing_cards(seller: Annotated[Seller, Depends(require_seller)]) -> Response:
+        return JSONResponse({"cards": call_stripe(lambda: connect.billing_cards(seller.stripe_account_id))})
+
+    @app.post("/api/billing/cards/{pm_id}/default")
+    def billing_default(pm_id: str, seller: Annotated[Seller, Depends(require_seller)]) -> Response:
+        call_stripe(lambda: connect.set_default_billing_card(seller.stripe_account_id, pm_id))
+        return Response(status_code=204)
+
+    @app.delete("/api/billing/cards/{pm_id}")
+    def billing_remove(pm_id: str, seller: Annotated[Seller, Depends(require_seller)]) -> Response:
+        call_stripe(lambda: connect.remove_billing_card(seller.stripe_account_id, pm_id))
+        return Response(status_code=204)
+
+    @app.post("/api/billing/test-charge")
+    def billing_test_charge(request: Request, seller: Annotated[Seller, Depends(require_seller)]) -> Response:
+        if not settings.test_mode:
+            return error_response("Not found", 404)
+        key = idempotency_key("billing", seller, request)
+        result = call_stripe(lambda: connect.test_charge(seller.stripe_account_id, key))
+        return JSONResponse(result, status_code=201)
+
+    @app.get("/api/profile")
+    def profile(seller: Annotated[Seller, Depends(require_seller)]) -> Response:
+        return JSONResponse({"values": call_stripe(lambda: connect.profile(seller.stripe_account_id))})
+
     return app
